@@ -38,7 +38,8 @@
 
 ## 差し替え（index.html 冒頭の CONFIG）
 ```js
-price: '25,000円', count: '500本', unit: '50円〜',   // 料金・本数（※公開前に要確認）
+plan: 'ラボプラン', price: '25,000円',               // ラボプランの月額（確定）
+count: '500本', unit: '50円〜',                       // 本数・1本あたり（※公開前に要確認）
 guide: ['隣のPCで、', '実際に', '触れます'],
 staff: '担当：田畑',                                  // 名前表記
 venue: '大学生協 hihaho ブース',                     // 店舗名
@@ -76,7 +77,8 @@ ffmpeg -f concat -safe 0 -i out/list.txt -c copy out/loop-90s.mp4
 サーバーでは `CHROMIUM_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome` を付ける。
 
 ## 公開前の確認事項
-- [ ] 料金・本数（25,000円／500本／1本50円〜）
+- [x] 料金：ラボプラン 月25,000円（確定）
+- [ ] 本数と1本あたりの金額（500本／1本50円〜）
 - [ ] 店舗名（`venue`）
 - [ ] 「生協初登場」と書いてよいか
 - [ ] E のデモ画面は再現の絵。実際の hihaho 画面の収録に差し替えるか
