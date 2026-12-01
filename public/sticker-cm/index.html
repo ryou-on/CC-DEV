@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><title>シール演出CM</title>
+<style>html,body{margin:0;background:#000;height:100%}body{display:flex;align-items:center;justify-content:center}canvas{max-width:100vw;max-height:100vh;aspect-ratio:16/9}</style></head>
+<body><canvas id="c" width="1920" height="1080"></canvas>
+<script>
+/* ============================================================
+   シール演出：パネルにシールがまばらに貼られ、だんだん増えて、最後はパネルが見えなくなる。
+   全ての描画は seek(t) の純粋関数（乱数は固定シード）。15秒・1920x1080。
+   ============================================================ */
+const W = 1920, H = 1080;
+window.DURATION = 15;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const PANEL = Object.assign(new Image(), { src: 'panel.png' });
+window.READY = new Promise(r => { PANEL.onload = r; PANEL.onerror = r; });
+
+/* ---- 調整パラメータ ---- */
+const T_FIRST = 1.4;        // 最初の1枚を貼る時刻(秒)
+const T_FULL = 12.2;        // 最後の1枚を貼る時刻(秒)＝ほぼ埋め尽くす時刻
+const CURVE = 0.3;          // 小さいほど序盤ゆっくり・終盤どっと増える
+const COLORS = ['#e8333a', '#1f6fd6', '#f5a623', '#4caf6a', '#7b3f98', '#ffd400', '#ec5aa0', '#21b8c9'];
+
+/* ---- 固定シードの乱数（毎回同じ配置） ---- */
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const R = rng(20260315);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const outBack = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+
+/* ---- シールの配置を事前生成 ---- */
+// パネル上の4つの点線枠（1920x1080座標）。最初の数枚はここに貼る＝「1枚選んで貼る」
+const BOXES = [[270, 345, 650, 255], [1270, 345, 625, 255], [270, 755, 650, 225], [1270, 755, 625, 225]];
+const mk = (x, y, r) => ({ x, y, r, rot: (R() - 0.5) * 0.9, col: COLORS[Math.floor(R() * COLORS.length)] });
+const stickers = [];
+[0, 1, 0, 2, 1, 0, 3, 1, 0, 2, 3, 1].forEach(b => {          // 序盤：枠の中に1枚ずつ
+  const [bx, by, bw, bh] = BOXES[b];
+  stickers.push(mk(bx + 60 + R() * (bw - 120), by + 60 + R() * (bh - 120), 46 + R() * 10));
+});
+const rest = [];
+for (let y = 0; y < H + 70; y += 70)                          // 全面を確実に覆う格子（ゆらぎ付き）
+  for (let x = 0; x < W + 70; x += 70) rest.push(mk(x + (R() - 0.5) * 36, y + (R() - 0.5) * 36, 62 + R() * 18));
+for (let i = 0; i < 420; i++) rest.push(mk(R() * W, R() * H, 40 + R() * 34));   // ランダムな追加分で重なりを厚く
+for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+stickers.push(...rest);
+const N = stickers.length;
+// n枚目を貼る時刻：序盤はゆっくり、終盤は加速
+stickers.forEach((s, i) => { s.t = T_FIRST + (T_FULL - T_FIRST) * Math.pow(i / (N - 1), CURVE); });
+
+/* ---- 描画 ---- */
+function drawSticker(s, t) {
+  const age = t - s.t;
+  if (age < 0) return;
+  const p = clamp(age / 0.16);
+  const sc = 1 + (1 - outBack(p)) * -0.0 + (1 - p) * 0.55;    // 手前から「ペタッ」と押し付ける：1.55倍→等倍
+  const settle = age < 0.16 ? 0 : Math.max(0, 0.06 * Math.sin((age - 0.16) * 30) * Math.exp(-(age - 0.16) * 9));
+  ctx.save();
+  ctx.translate(s.x, s.y); ctx.rotate(s.rot); ctx.scale(sc + settle, sc + settle);
+  ctx.globalAlpha = clamp(age / 0.06);
+  ctx.shadowColor = 'rgba(0,0,0,' + (0.28 * p) + ')'; ctx.shadowBlur = 10 * p; ctx.shadowOffsetY = 4 * p;
+  ctx.fillStyle = s.col; ctx.beginPath(); ctx.arc(0, 0, s.r, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = Math.max(3, s.r * 0.09);
+  ctx.beginPath(); ctx.arc(0, 0, s.r * 0.82, 0, Math.PI * 2); ctx.stroke();   // 白いフチ
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.beginPath(); ctx.ellipse(-s.r * 0.32, -s.r * 0.38, s.r * 0.30, s.r * 0.16, -0.6, 0, Math.PI * 2); ctx.fill();   // つや
+  ctx.restore();
+}
+
+window.seek = function (t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  const intro = clamp(t / 0.6);                                // 最初の0.6秒でパネルがふわっと出る
+  ctx.globalAlpha = intro; ctx.drawImage(PANEL, 0, 0, W, H); ctx.globalAlpha = 1;
+  for (const s of stickers) { if (s.t > t) break; drawSticker(s, t); }
+};
+window.READY.then(() => {
+  if (!navigator.webdriver) { const t0 = performance.now(); const loop = () => { window.seek(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); }; loop(); }
+  else window.seek(0);
+});
+</script></body></html>
