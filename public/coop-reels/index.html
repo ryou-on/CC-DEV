@@ -18,7 +18,7 @@ const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const CONFIG = {
   price: '25,000円', count: '500本', unit: '50円〜',       // ※料金・本数は打ち合わせ時の数字。公開前に必ず確認
   guide: ['隣のPCで、', '実際に', '触れます'],           // 誘導の文言
-  staff: '担当：ゆか',                                      // 誘導の名前表記（要確認）
+  staff: '担当：田畑',                                      // 誘導の名前表記
   venue: '大学生協 hihaho ブース',                         // 店舗名（例：東京大学 生協ブース）
 };
 const C = { blue: '#1F6FD6', green: '#2EA05A', yellow: '#FFD400', navy: '#0E1A63', light: '#EAF2FC', red: '#e8333a', white: '#ffffff', ink: '#1b2433' };
@@ -194,7 +194,7 @@ function playerFrame(t, cutDur) {
   ctx.save(); ctx.beginPath(); ctx.roundRect(210, 70, 1500, 760, 26); ctx.clip(); ctx.fillStyle = g; ctx.fillRect(210, 70, 1500, 760);
   ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(250, 790, 1420, 10);
   ctx.fillStyle = C.red; ctx.fillRect(250, 790, 1420 * (0.2 + 0.6 * clamp(t / cutDur)), 10); ctx.restore();
-  text('授業動画｜循環器の基礎', 260, 130, 34, 'rgba(255,255,255,0.8)', 'left', 700);
+  text('授業動画（画面はイメージです）', 260, 130, 34, 'rgba(255,255,255,0.8)', 'left', 700);
 }
 function qCard(t, sel = -1, start = 0.25) {
   const p = prog(t, start, 0.4, E.backOut); if (p <= 0) return;
@@ -251,27 +251,115 @@ function sceneF(t, d) {
   }
 }
 
-/* ============ CTA：誘導（5秒）— ロゴ（ワイプ）→ キネティック → ローワーサード → ラインアニメーション（矢印） ============ */
+/* ============ CTA：誘導（5秒）— ロゴ（ワイプ）→ キネティック → ローワーサード ============ */
 function sceneCTA(t) {
   fill(C.navy);
   const cp = prog(t, 0.05, 0.4, E.expoOut);
   if (cp > 0) { rrect(W / 2 - 520 * cp, 110, 1040 * cp, 260, 30, '#fff'); drawLogo(W / 2, 240, 720, prog(t, 0.3, 0.6, E.expoOut)); }
   kinetic(ctx, t, { words: CONFIG.guide, x: W / 2, y: 600, size: 150, colors: [C.white, C.yellow, C.white], start: 0.7, maxW: W * 0.86 });
   lowerThird(ctx, t, { title: CONFIG.staff, sub: CONFIG.venue, x: 120, y: 790, w: 760, size: 56, start: 1.6 });
-  line(ctx, t, { points: [[1180, 860], [1560, 860], [1780, 860]], start: 2.0, dur: 0.7, color: C.yellow, width: 18 });
+}
+
+
+/* ============ H：導入事例（9秒）— マスク（見出し）→ ペタッ（事例カード）→ カウントアップ（数字） ============ */
+// 出典：splineglobal.com/case/ の公開事例（掲載可と確認済みの6件）
+const CASES = [
+  { org: 'ベネッセコーポレーション', what: '高校生向けの通信教育に導入', num: 5000, pre: '約 ', suf: '本', when: '2025年3月 開始' },
+  { org: '佐賀大学', what: '中高生向けの、ぜんそく教育の検証', num: 1000, pre: '', suf: '名以上', when: '10校近く｜2025年10月〜2026年2月' },
+  { org: '佐賀大学', what: '看護過程の学習の、共同研究', fig: '回答時間と視聴を分析', when: '2026年2月 発表' },
+  { org: '東京工科大学', what: '医療機関向け 360°VR 教材の共同開発', fig: '診察室・受付を再現', when: '2025年10月 初展示' },
+  { org: '産業医科大学', what: '看護の場面の、分かれ道のある教材', num: 6, pre: '問い ', suf: 'つ', when: '約10分の教材' },
+  { org: '佐賀大学', what: '基本教養科目の授業', num: 80, pre: '受講者 ', suf: '名', when: '15回のうち1回分' },
+];
+const H_CARD = i => 0.8 + i * 0.5;                          // 各カードが出る時刻
+function fitText(s, x, y, size, maxW, color, weight = 800) { font(ctx, size, weight); const w = ctx.measureText(s).width; if (w > maxW) font(ctx, size * maxW / w, weight); ctx.textAlign = 'left'; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function sceneH(t) {
+  fill(C.light);
+  mask(ctx, t, { lines: ['教育の現場で、使われています'], x: W / 2, y: 150, size: 92, color: C.navy, start: 0.1 });
+  const cw = 560, ch = 330, gx = 40, x0 = (W - (cw * 3 + gx * 2)) / 2;
+  CASES.forEach((c, i) => {
+    const st = H_CARD(i), p = prog(t, st, 0.35, E.backOut); if (p <= 0) return;
+    const x = x0 + (i % 3) * (cw + gx), y = 220 + Math.floor(i / 3) * (ch + 40);
+    ctx.save(); ctx.translate(x + cw / 2, y + ch / 2); ctx.scale(p, p); ctx.translate(-cw / 2, -ch / 2);
+    rrect(0, 0, cw, ch, 22, '#fff', '#c9d7ea', 3);
+    ctx.fillStyle = [C.blue, C.green, C.red][i % 3]; ctx.fillRect(0, 26, 12, ch - 52);
+    fitText(c.org, 40, 70, 44, cw - 70, C.navy, 900);
+    fitText(c.what, 40, 122, 30, cw - 70, C.ink, 700);
+    if (c.num != null) {
+      const v = Math.round(c.num * prog(t, st + 0.2, 1.2, E.expoOut)).toLocaleString('ja-JP');
+      font(ctx, 36, 800); ctx.textAlign = 'left'; ctx.fillStyle = C.blue; ctx.fillText(c.pre, 40, 236); let xx = 40 + ctx.measureText(c.pre).width;
+      font(ctx, 96, 900); ctx.fillText(v, xx, 236); xx += ctx.measureText(v).width + 6;
+      font(ctx, 40, 800); ctx.fillText(c.suf, xx, 236);
+    } else fitText(c.fig, 40, 226, 50, cw - 70, C.blue, 900);
+    fitText(c.when, 40, 296, 26, cw - 70, '#5b6b80', 700);
+    ctx.restore();
+  });
 }
 
 /* ---- 構成：リールと単体 ---- */
-const PIECES = { G: [['G', 3]], A: [['A', 15]], B: [['B', 12]], C: [['C', 10]], D: [['D', 10]], E: [['E4', 12]], F: [['F', 10]], CTA: [['CTA', 5]] };
+const PIECES = { G: [['G', 3]], A: [['A', 15]], B: [['B', 12]], C: [['C', 10]], D: [['D', 10]], E: [['E4', 12]], F: [['F', 10]], H: [['H', 9]], CTA: [['CTA', 5]] };
 const REELS = {
-  1: [['G', 3], ['A', 13], ['E3', 9], ['CTA', 5]],          // ①悩み編
+  1: [['G', 3], ['A', 13], ['H', 9], ['CTA', 5]],           // ①悩み編（悩み→実績→誘導）
   2: [['G', 3], ['B', 12], ['C', 10], ['CTA', 5]],          // ②容量編
   3: [['G', 3], ['D', 10], ['E4', 12], ['CTA', 5]],         // ③価値編
 };
 const q = new URLSearchParams(location.search);
 const TL = q.get('piece') ? PIECES[q.get('piece')] : REELS[q.get('reel') || '1'];
 window.DURATION = TL.reduce((a, s) => a + s[1], 0);
-const DRAW = { G: sceneG, A: sceneA, B: sceneB, C: sceneC, D: sceneD, E3: (t, d) => sceneE(t, d, 3), E4: (t, d) => sceneE(t, d, 4), F: sceneF, CTA: sceneCTA };
+const DRAW = { G: sceneG, A: sceneA, B: sceneB, C: sceneC, D: sceneD, E3: (t, d) => sceneE(t, d, 3), E4: (t, d) => sceneE(t, d, 4), F: sceneF, H: sceneH, CTA: sceneCTA };
+
+
+/* ---- 効果音の台本：シーンごとに「何秒に何の音か」を返す（make_audio.py が読んで合成） ----
+   k: peta(シール) stamp(ハンコ) type(打鍵) whoosh(ワイプ・マスク) pop(語が出る) hit(衝撃) chime(きらめき)
+      riser(盛り上がり,d=長さ) click(クリック) warn(警告) drop(着地) tick(切り替え) ding(正解) count(カウントアップ,d) coin(金額) */
+const typeEv = (text, start, cps, g = 0.5) => [...text].map((_, i) => ({ t: start + (i + 1) / cps, k: 'type', g }));
+const SFX_SCENE = {
+  G: () => [{ t: 0.05, k: 'whoosh', g: 0.5 }, { t: 0.15, k: 'stamp' }, { t: 1.0, k: 'whoosh', g: 0.6 }, { t: 1.25, k: 'chime' }],
+  A: d => [
+    ...typeEv('動画の悩み、1つだけ教えてください', 0.15, 14),
+    { t: 1.6, k: 'whoosh' },
+    ...STK.map((o, i) => ({ t: o.t, k: 'peta', f: o.col === C.red ? 150 : o.col === C.blue ? 205 : 270, g: i < 14 ? 0.95 : Math.max(0.1, 0.5 * Math.pow(14 / i, 0.25)) })),
+    { t: 4.5, k: 'riser', d: A.CATCH - 0.07 - 4.5 }, { t: A.CATCH, k: 'hit' },
+    ...[0, 1, 2].map(i => ({ t: A.CATCH + 0.18 + i * 0.12, k: 'pop', f: [1046, 1318, 1568][i] })),
+    ...(d >= 15 ? [{ t: 12.2, k: 'whoosh', g: 0.5 }] : []),
+  ],
+  B: () => [
+    ...Array.from({ length: B_TILES }, (_, i) => ({ t: 0.2 + i * 0.2 + 0.2, k: 'drop' })),
+    { t: 3.0, k: 'warn' }, { t: 3.5, k: 'warn' }, { t: 3.9, k: 'pop', f: 700 }, { t: 4.1, k: 'whoosh', g: 0.4 },
+    ...Array.from({ length: B_TILES }, (_, i) => ({ t: 4.6 + i * 0.12, k: 'whoosh', g: 0.22 })),
+    { t: 8.0, k: 'whoosh', g: 0.9 }, { t: 8.35, k: 'pop', f: 880 }, { t: 8.5, k: 'pop', f: 1175 },
+  ],
+  C: () => [{ t: 0.4, k: 'pop', f: 620 }, { t: 3.3, k: 'click' }, { t: 4.0, k: 'stamp' }, { t: 4.0, k: 'hit', g: 0.6 },
+    { t: 5.3, k: 'whoosh', g: 0.9 }, { t: 5.65, k: 'pop', f: 880 }, { t: 5.87, k: 'pop', f: 1175 }, { t: 6.6, k: 'whoosh', g: 0.4 }, { t: 6.9, k: 'chime', g: 0.6 }],
+  D: () => [...typeEv(`月 ${CONFIG.price} ÷ ${CONFIG.count} ＝`, 0.2, 12), { t: 2.4, k: 'stamp' }, { t: 2.45, k: 'coin' },
+    { t: 4.6, k: 'whoosh', g: 0.9 }, { t: 4.95, k: 'pop', f: 990 }, ...[0, 1, 2].map(i => ({ t: 5.6 + i * 0.8, k: 'stamp', g: 0.75 }))],
+  E: (d, n) => {
+    const cd = d / n, ev = [];
+    for (let k = 0; k < n; k++) {
+      const o = k * cd; if (k > 0) ev.push({ t: o, k: 'whoosh', g: 0.35 });
+      ev.push({ t: o + 0.05, k: 'pop', f: 760 + k * 120, g: 0.6 });
+      if (k === 0) ev.push({ t: o + 0.25, k: 'pop', f: 620 });
+      if (k === 1) ev.push({ t: o + 1.15, k: 'click' });
+      if (k === 2) ev.push({ t: o + 0.3, k: 'ding' }, ...typeEv('AI：肺動脈は右心室から肺へ', o + 0.7, 16, 0.3), ...typeEv('　　血液を送ります。', o + 1.5, 16, 0.3));
+      if (k === 3) ev.push({ t: o + 0.1, k: 'chime', g: 0.5 });
+    }
+    return ev;
+  },
+  F: d => [{ t: 0.1, k: 'whoosh', g: 0.5 }, ...Array.from({ length: Math.floor((d - 2.2) / 0.09) }, (_, i) => ({ t: i * 0.09, k: 'tick' })),
+    { t: d - 2.2, k: 'hit' }, { t: d - 2.15, k: 'pop', f: 1046 }, { t: d - 1.93, k: 'pop', f: 1568 }],
+  H: () => [{ t: 0.1, k: 'whoosh', g: 0.5 }, ...CASES.flatMap((c, i) => [{ t: H_CARD(i), k: 'peta', f: 230, g: 0.8 }, ...(c.num != null ? [{ t: H_CARD(i) + 0.2, k: 'count', d: 1.0 }] : [])]),
+    { t: H_CARD(5) + 1.3, k: 'chime' }],
+  CTA: () => [{ t: 0.05, k: 'whoosh', g: 0.6 }, { t: 0.35, k: 'chime' }, ...[0, 1, 2].map(i => ({ t: 0.7 + i * 0.22, k: 'pop', f: [880, 1046, 1318][i] })), { t: 1.6, k: 'whoosh', g: 0.4 }],
+};
+
+// 現在の構成（リール／単体）の効果音を、全体の時刻に並べ直す
+window.SFX = (() => { let acc = 0; const out = [];
+  for (const [name, d] of TL) {
+    const key = name.startsWith('E') ? 'E' : name, n = name === 'E3' ? 3 : 4;
+    SFX_SCENE[key](d, n).forEach(e => { if (e.t >= 0 && e.t < d) out.push({ ...e, t: e.t + acc }); });
+    acc += d;
+  }
+  return out; })();
 
 window.seek = function (t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
