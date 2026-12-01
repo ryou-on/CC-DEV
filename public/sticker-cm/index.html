@@ -30,16 +30,26 @@ const outBack = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow
 // パネル上の4つの点線枠（1920x1080座標）。最初の数枚はここに貼る＝「1枚選んで貼る」
 const BOXES = [[270, 345, 650, 255], [1270, 345, 625, 255], [270, 755, 650, 225], [1270, 755, 625, 225]];
 const mk = (x, y, r) => ({ x, y, r, rot: (R() - 0.5) * 0.9, col: COLORS[Math.floor(R() * COLORS.length)] });
+// 貼る順：①序盤〜SPILL（タイムラインの6割）までは枠の中だけ ②それ以降は枠の近くから外側へ「侵食」していく
+const SPILL = 0.6;                                            // 枠の外へ広がり始める位置（タイムライン全体に対する割合）
+const BOX_W = [0.32, 0.30, 0.20, 0.18];                        // 枠ごとの貼られやすさ（左上・右上に集まりやすい自然な偏り）
+const pickBox = () => { let u = R(), i = 0; while (u > BOX_W[i] && i < 3) { u -= BOX_W[i]; i++; } return i; };
+const distToBox = (x, y) => Math.min(...BOXES.map(([bx, by, bw, bh]) => Math.hypot(Math.max(bx - x, 0, x - bx - bw), Math.max(by - y, 0, y - by - bh))));
+const N_TOTAL = 925;
+const N_IN = Math.round((N_TOTAL - 1) * Math.pow(SPILL, 1 / CURVE)) + 1;   // 枠の中に貼る枚数（＝6割の時点までに貼られる枚数）
 const stickers = [];
-[0, 1, 0, 2, 1, 0, 3, 1, 0, 2, 3, 1].forEach(b => {          // 序盤：枠の中に1枚ずつ
-  const [bx, by, bw, bh] = BOXES[b];
-  stickers.push(mk(bx + 60 + R() * (bw - 120), by + 60 + R() * (bh - 120), 46 + R() * 10));
-});
+for (let i = 0; i < N_IN; i++) {                              // 枠の中：中心が枠内に収まる位置
+  const [bx, by, bw, bh] = BOXES[pickBox()], r = 36 + R() * 16;
+  stickers.push(mk(bx + r + R() * (bw - 2 * r), by + r + R() * (bh - 2 * r), r));
+}
 const rest = [];
 for (let y = 0; y < H + 70; y += 70)                          // 全面を確実に覆う格子（ゆらぎ付き）
   for (let x = 0; x < W + 70; x += 70) rest.push(mk(x + (R() - 0.5) * 36, y + (R() - 0.5) * 36, 62 + R() * 18));
-for (let i = 0; i < 420; i++) rest.push(mk(R() * W, R() * H, 40 + R() * 34));   // ランダムな追加分で重なりを厚く
-for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+while (rest.length < N_TOTAL - N_IN) rest.push(mk(R() * W, R() * H, 40 + R() * 34));   // ランダムな追加分で重なりを厚く
+rest.length = N_TOTAL - N_IN;
+// 枠に近いものから先に貼る（ゆらぎを足して、じわじわ外へ広がる見え方に）
+rest.forEach(s => { s.k = distToBox(s.x, s.y) + R() * 170; });
+rest.sort((p, q) => p.k - q.k);
 stickers.push(...rest);
 const N = stickers.length;
 // n枚目を貼る時刻：序盤はゆっくり、終盤は加速
