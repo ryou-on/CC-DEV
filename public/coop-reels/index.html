@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><title>生協ブース ループ動画</title>
+<style>html,body{margin:0;background:#000;height:100%}body{display:flex;align-items:center;justify-content:center}canvas{max-width:100vw;max-height:100vh;aspect-ratio:16/9}</style></head>
+<body><canvas id="c" width="1920" height="1080"></canvas>
+<script src="../motion-kit/motion.js"></script>
+<script>
+/* ============================================================
+   生協ブース用ループ動画（1920x1080・seek(t) 方式）
+   ?reel=1|2|3      … 30秒リール（①悩み編 ②容量編 ③価値編）
+   ?piece=A..G|CTA  … コア案を単体で
+   各シーンは motion-kit の「動きの名前」で組み立てている（MOTION.md 参照）
+   ============================================================ */
+const { E, clamp, prog, font, kinetic, typewriter, mask, lowerThird, countUp, line, stamp, wipe } = MK;
+const W = 1920, H = 1080;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+
+/* ---- 差し替え用の設定（店舗ごと・確認後にここだけ直す） ---- */
+const CONFIG = {
+  price: '25,000円', count: '500本', unit: '50円〜',       // ※料金・本数は打ち合わせ時の数字。公開前に必ず確認
+  guide: ['隣のPCで、', '実際に', '触れます'],           // 誘導の文言
+  staff: '担当：ゆか',                                      // 誘導の名前表記（要確認）
+  venue: '大学生協 hihaho ブース',                         // 店舗名（例：東京大学 生協ブース）
+};
+const C = { blue: '#1F6FD6', green: '#2EA05A', yellow: '#FFD400', navy: '#0E1A63', light: '#EAF2FC', red: '#e8333a', white: '#ffffff', ink: '#1b2433' };
+const img = src => Object.assign(new Image(), { src });
+const IMG = { panel: img('../sticker-cm/panel.png'), logo: img('../cm-generator/brands/hihaho/full.png') };
+window.READY = Promise.all([
+  ...Object.values(IMG).map(i => new Promise(r => { i.onload = r; i.onerror = r; })),
+  document.fonts ? document.fonts.ready : Promise.resolve(),
+]);
+
+/* ---- 共通ヘルパー ---- */
+const fill = c => { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); };
+function rrect(x, y, w, h, r, color, stroke = null, lw = 4) {
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+  if (color) { ctx.fillStyle = color; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+}
+function text(s, x, y, size, color, align = 'center', weight = 800) { font(ctx, size, weight); ctx.textAlign = align; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function drawLogo(cx, cy, w, p = 1) {                     // hihaho ロゴを左からワイプで出す
+  const im = IMG.logo; if (!im.width || p <= 0) return;
+  const h = w * im.height / im.width;
+  ctx.save(); ctx.beginPath(); ctx.rect(cx - w / 2, 0, w * p, H); ctx.clip();
+  ctx.drawImage(im, cx - w / 2, cy - h / 2, w, h); ctx.restore();
+}
+function cursor(x, y, press = 0) {                       // マウスカーソル（クリック時に少し縮む）
+  ctx.save(); ctx.translate(x, y); const s = 1.6 * (1 - press * 0.15); ctx.scale(s, s);
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 34); ctx.lineTo(9, 26); ctx.lineTo(15, 40); ctx.lineTo(21, 37); ctx.lineTo(15, 24); ctx.lineTo(26, 24); ctx.closePath();
+  ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#111'; ctx.lineWidth = 2.5; ctx.stroke(); ctx.restore();
+}
+function videoTile(x, y, w, h, color = C.blue) {         // 動画ファイルのアイコン
+  rrect(x, y, w, h, 12, color);
+  ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.beginPath();
+  ctx.moveTo(x + w * 0.42, y + h * 0.3); ctx.lineTo(x + w * 0.64, y + h * 0.5); ctx.lineTo(x + w * 0.42, y + h * 0.7); ctx.fill();
+}
+function band(t, start, h = 380, color = C.navy) {        // キャッチ用の帯（縦にせり出す＋上下の黄色いライン）
+  const p = prog(t, start, 0.22, E.easeOut); if (p <= 0) return;
+  const bh = h * p, cy = H / 2;
+  ctx.fillStyle = color; ctx.fillRect(0, cy - bh / 2, W, bh);
+  ctx.fillStyle = C.yellow; ctx.fillRect(0, cy - bh / 2 - 8, W * p, 8); ctx.fillRect(W - W * p, cy + bh / 2, W * p, 8);
+}
+
+/* ============ G：生協初登場ジングル（3秒）— ペタッ → ロゴ（ワイプ） ============ */
+function sceneG(t) {
+  fill(C.white);
+  wipe(ctx, t, { x: 0, y: H - 40, w: W, h: 40, color: C.blue, start: 0.05, dur: 0.6 });
+  stamp(ctx, t, { text: '生協初登場', x: W / 2, y: H * 0.38, size: 170, start: 0.15 });
+  drawLogo(W / 2, H * 0.72, 820, prog(t, 1.0, 0.7, E.expoOut));
+}
+
+/* ============ A：お困りシール — タイプライター → ワイプ → ペタッ（枠内→6割から枠外へ侵食）→ キネティック ============ */
+const A = { T0: 2.0, T1: 7.8, CATCH: 8.3, SPILL: 0.6, CURVE: 0.33 };
+const STK = (() => {                                       // シール配置（固定シード）
+  let seed = 20260315; const R = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const COLS = [C.red, C.blue, C.green];
+  const BOXES = [[270, 345, 650, 255], [1270, 345, 625, 255], [270, 755, 650, 225], [1270, 755, 625, 225]];
+  const BW = [0.32, 0.30, 0.20, 0.18];
+  const mk = (x, y, r) => ({ x, y, r, col: COLS[Math.floor(R() * 3)] });
+  const dist = (x, y) => Math.min(...BOXES.map(([bx, by, bw, bh]) => Math.hypot(Math.max(bx - x, 0, x - bx - bw), Math.max(by - y, 0, y - by - bh))));
+  const N = 760, NIN = Math.round((N - 1) * Math.pow(A.SPILL, 1 / A.CURVE)) + 1, s = [];
+  for (let i = 0; i < NIN; i++) { let u = R(), b = 0; while (u > BW[b] && b < 3) { u -= BW[b]; b++; } const [bx, by, bw, bh] = BOXES[b], r = 36 + R() * 16; s.push(mk(bx + r + R() * (bw - 2 * r), by + r + R() * (bh - 2 * r), r)); }
+  const rest = [];
+  for (let y = 0; y < H + 70; y += 70) for (let x = 0; x < W + 70; x += 70) rest.push(mk(x + (R() - 0.5) * 36, y + (R() - 0.5) * 36, 64 + R() * 18));
+  while (rest.length < N - NIN) rest.push(mk(R() * W, R() * H, 40 + R() * 34));
+  rest.length = N - NIN; rest.forEach(o => { o.k = dist(o.x, o.y) + R() * 170; }); rest.sort((p, q) => p.k - q.k);
+  s.push(...rest);
+  s.forEach((o, i) => { o.t = A.T0 + (A.T1 - A.T0) * Math.pow(i / (N - 1), A.CURVE); });
+  return s;
+})();
+function sceneA(t, d) {
+  fill(C.navy);
+  const q = '動画の悩み、1つだけ教えてください';
+  font(ctx, 84, 700); const qx = (W - ctx.measureText(q).width) / 2;
+  typewriter(ctx, t, { text: q, x: qx, y: H / 2 + 30, size: 84, start: 0.15, cps: 14 });
+  const wp = prog(t, 1.6, 0.45, E.expoOut);                // パネルが左からワイプで入る
+  if (wp > 0) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W * wp, H); ctx.clip(); fill('#fff'); ctx.drawImage(IMG.panel, 0, 0, W, H); ctx.restore(); }
+  for (const s of STK) {                                   // ペタッ：手前から押し付けて少し跳ねる
+    if (s.t > t) break;
+    const a = t - s.t, p = clamp(a / 0.1), st = a < 0.1 ? 0 : 0.06 * Math.sin((a - 0.1) * 30) * Math.exp(-(a - 0.1) * 9);
+    ctx.globalAlpha = clamp(a / 0.05); ctx.fillStyle = s.col; ctx.beginPath(); ctx.arc(s.x, s.y, s.r * (1 + (1 - p) * 0.55 + st), 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  band(t, A.CATCH);
+  kinetic(ctx, t, { words: ['動画で', 'お困り', 'なら'], x: W / 2, y: H / 2 - 10, size: 200, colors: [C.white, C.yellow, C.white], start: A.CATCH + 0.18, stagger: 0.12, maxW: W * 0.84 });
+  if (d >= 15) lowerThird(ctx, t, { title: CONFIG.guide.join(''), sub: 'hihaho', x: 120, y: H * 0.80, w: 820, size: 52, start: 12.2 });
+}
+
+/* ============ B：容量パンパン — 積み上げ → タイプライター（警告）→ ラインアニメーション → ワイプ＋マスク ============ */
+const B_TILES = 12;
+function sceneB(t) {
+  fill(C.light);
+  const wx = 170, wy = 170, ww = 1000, wh = 660;           // LMS の画面
+  rrect(wx, wy, ww, wh, 22, '#fff', '#c9d7ea', 4);
+  ctx.save(); ctx.beginPath(); ctx.roundRect(wx, wy, ww, 78, [22, 22, 0, 0]); ctx.fillStyle = C.navy; ctx.fill(); ctx.restore();
+  text('LMS｜授業資料', wx + 36, wy + 52, 38, '#fff', 'left');
+  const cloudX = 1560, cloudY = 470;
+  let inLms = 0;
+  for (let i = 0; i < B_TILES; i++) {
+    const col = i % 4, row = Math.floor(i / 4);
+    const tx = wx + 60 + col * 230, ty = wy + 100 + row * 132, tw = 190, th = 110;
+    const pIn = prog(t, 0.2 + i * 0.2, 0.35, E.backOut);   // 積み上げ：上から落ちて止まる
+    const fly = prog(t, 4.6 + i * 0.12, 0.6, E.easeInOut); // 雲（hihaho）へ吸い出される
+    if (pIn <= 0) continue;
+    if (fly < 1) inLms++;
+    const ax = tx + (cloudX - 95 - tx) * fly, ay = ty - (1 - pIn) * 200 + (cloudY - 60 - ty) * fly - Math.sin(fly * Math.PI) * 180;
+    const s = 1 - fly * 0.55;
+    ctx.save(); ctx.globalAlpha = clamp(pIn * 2) * (1 - clamp((fly - 0.85) / 0.15));
+    ctx.translate(ax + tw / 2, ay + th / 2); ctx.scale(s, s); videoTile(-tw / 2, -th / 2, tw, th, [C.blue, C.green, C.red][i % 3]); ctx.restore();
+  }
+  const used = Math.min(0.99, inLms / B_TILES * 0.99);    // 容量バー
+  const bx = wx + 60, by = wy + wh - 66, bw = ww - 120;
+  rrect(bx, by, bw, 40, 20, '#e3e9f2');
+  if (used > 0) rrect(bx, by, Math.max(40, bw * used), 40, 20, used > 0.8 ? C.red : C.green);
+  text(`容量 ${Math.round(used * 100)}% 使用中`, bx, by - 14, 34, C.navy, 'left', 800);
+  if (t > 3.0 && t < 4.6 && Math.floor(t * 4) % 2 === 0) text('⚠ 残り 0.3GB', bx + bw, by - 14, 40, C.red, 'right', 900);   // 警告の点滅
+  const cp = prog(t, 3.9, 0.5, E.backOut);                 // 雲（hihaho の置き場所）
+  if (cp > 0) {
+    ctx.save(); ctx.translate(cloudX, cloudY); ctx.scale(cp, cp); ctx.fillStyle = C.blue;
+    [[-120, 20, 110], [0, -40, 140], [120, 20, 110], [0, 60, 120]].forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); });
+    text('hihaho', 0, 40, 72, '#fff', 'center', 900); text('動画専用の置き場所', 0, 230, 36, C.navy, 'center', 800); ctx.restore();
+  }
+  line(ctx, t, { points: [[wx + ww + 10, 380], [1260, 300], [1370, 340]], start: 4.1, dur: 0.5, color: C.navy, width: 8, dash: [22, 16] });
+  wipe(ctx, t, { x: 0, y: 0, w: W, h: H, color: C.blue, start: 8.0, dur: 0.5 });
+  mask(ctx, t, { lines: ['LMSの容量を、', '圧迫しない。'], x: W / 2, y: H * 0.44, size: 170, color: [C.white, C.yellow], start: 8.35 });
+}
+
+/* ============ C：捨てないで、その動画 — ダイアログ（マスク）→ カーソル → ペタッ（待って！）→ ワイプ → キネティック ============ */
+function sceneC(t) {
+  fill('#dfe6ef');
+  const files = ['2020_講義01_オンライン.mp4', '2020_講義02_オンライン.mp4', '2021_実習_手技デモ.mp4', '2022_ゼミ発表まとめ.mp4', '2023_講義15_総まとめ.mp4'];
+  rrect(120, 110, 860, 860, 20, '#fff', '#c9d7ea', 4);
+  text('動画フォルダ', 160, 175, 40, C.navy, 'left', 900);
+  files.forEach((f, i) => { videoTile(160, 220 + i * 145, 150, 100, [C.blue, C.green, C.red][i % 3]); text(f, 340, 285 + i * 145, 34, C.ink, 'left', 700); });
+  const dp = prog(t, 0.4, 0.45, E.backOut);                 // ダイアログ
+  if (dp > 0) {
+    ctx.save(); ctx.translate(1300, 520); ctx.scale(dp, dp);
+    ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 40; rrect(-430, -230, 860, 460, 24, '#fff'); ctx.shadowColor = 'transparent';
+    text('⚠ 容量が不足しています', 0, -130, 50, C.red, 'center', 900);
+    text('古い動画を削除しますか？', 0, -40, 46, C.ink, 'center', 800);
+    rrect(-370, 60, 330, 110, 16, '#e3e9f2'); text('キャンセル', -205, 133, 42, C.ink, 'center', 800);
+    const hover = t > 3.3 ? 1 : 0;
+    rrect(40, 60, 330, 110, 16, hover ? '#c4232a' : C.red); text('削除', 205, 133, 46, '#fff', 'center', 900);
+    ctx.restore();
+  }
+  const cm = prog(t, 1.4, 1.9, E.easeInOut);               // カーソルが「削除」へ向かう
+  if (t > 1.2 && t < 5.2) cursor(1850 + (1520 - 1850) * cm, 1000 + (650 - 1000) * cm);
+  if (t > 4.0 && t < 5.3) { ctx.fillStyle = 'rgba(14,26,99,0.35)'; ctx.fillRect(0, 0, W, H); }
+  stamp(ctx, t, { text: '待って！', x: W * 0.68, y: H * 0.5, size: 190, start: 4.0, color: C.yellow });
+  wipe(ctx, t, { x: 0, y: 0, w: W, h: H, color: C.green, start: 5.3, dur: 0.5 });
+  kinetic(ctx, t, { words: ['消さなくて', 'いい。'], x: W / 2, y: H * 0.36, size: 190, colors: [C.white, C.yellow], start: 5.65, maxW: W * 0.84 });
+  mask(ctx, t, { lines: ['全部、置いておける。'], x: W / 2, y: H * 0.72, size: 110, color: C.white, start: 6.6 });
+}
+
+/* ============ D：1本50円から — タイプライター（計算式）→ ペタッ（金額）→ ワイプ → マスク（さらに）→ ペタッ×3 ============ */
+function sceneD(t) {
+  fill(C.navy);
+  const f = `月 ${CONFIG.price} ÷ ${CONFIG.count} ＝`;
+  font(ctx, 96, 700); const fx = (W - ctx.measureText(f).width) / 2;
+  typewriter(ctx, t, { text: f, x: fx, y: H * 0.32, size: 96, start: 0.2, cps: 12, cursor: t < 2.4 });
+  stamp(ctx, t, { text: `1本 ${CONFIG.unit}`, x: W / 2, y: H * 0.62, size: 230, start: 2.4, color: C.yellow, rot: -0.05 });
+  wipe(ctx, t, { x: 0, y: 0, w: W, h: H, color: C.blue, start: 4.6, dur: 0.5 });
+  mask(ctx, t, { lines: ['さらに'], x: W / 2, y: H * 0.2, size: 110, color: C.yellow, start: 4.95 });
+  ['字幕は自動で', '問題はAIが作成', '誰が見たか分かる'].forEach((s, i) => {
+    stamp(ctx, t, { text: '＋ ' + s, x: W / 2, y: H * (0.42 + i * 0.19), size: 96, start: 5.6 + i * 0.8, color: C.white, rot: (i % 2 ? 0.03 : -0.03) });
+  });
+}
+
+/* ============ E：3秒デモ — 動画プレイヤーの再現（問い→回答→フィードバック→3D）＋下にマスクのテロップ ============ */
+const E_CUTS = ['問いが出る', '答える', 'すぐ返る', '立体で見せる'];
+function playerFrame(t, cutDur) {
+  fill(C.light);
+  rrect(210, 70, 1500, 760, 26, C.ink);
+  const g = ctx.createLinearGradient(210, 70, 1710, 830); g.addColorStop(0, '#24406e'); g.addColorStop(1, '#16253f');
+  ctx.save(); ctx.beginPath(); ctx.roundRect(210, 70, 1500, 760, 26); ctx.clip(); ctx.fillStyle = g; ctx.fillRect(210, 70, 1500, 760);
+  ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(250, 790, 1420, 10);
+  ctx.fillStyle = C.red; ctx.fillRect(250, 790, 1420 * (0.2 + 0.6 * clamp(t / cutDur)), 10); ctx.restore();
+  text('授業動画｜循環器の基礎', 260, 130, 34, 'rgba(255,255,255,0.8)', 'left', 700);
+}
+function qCard(t, sel = -1, start = 0.25) {
+  const p = prog(t, start, 0.4, E.backOut); if (p <= 0) return;
+  ctx.save(); ctx.translate(960, 450); ctx.scale(p, p);
+  rrect(-560, -250, 1120, 500, 24, '#fff');
+  text('Q. 心臓から肺へ血液を送る血管は？', 0, -150, 52, C.navy, 'center', 900);
+  ['A　大動脈', 'B　肺動脈', 'C　肺静脈'].forEach((c, i) => {
+    rrect(-480, -80 + i * 110, 960, 90, 16, i === sel ? C.green : '#eef3f9', i === sel ? null : '#c9d7ea', 3);
+    text(c, -430, -20 + i * 110, 44, i === sel ? '#fff' : C.ink, 'left', 800);
+  });
+  ctx.restore();
+}
+function sceneE(t, d, n) {
+  const cd = d / n, k = Math.min(n - 1, Math.floor(t / cd)), lt = t - k * cd;
+  playerFrame(lt, cd);
+  if (k === 0) qCard(lt);
+  if (k === 1) {
+    qCard(lt, lt > 1.25 ? 1 : -1, -1);
+    const cm = prog(lt, 0.2, 0.9, E.easeInOut), press = lt > 1.15 && lt < 1.4 ? 1 : 0;
+    cursor(1500 + (1100 - 1500) * cm, 780 + (480 - 780) * cm, press);
+    if (lt > 1.2) { const r = prog(lt, 1.2, 0.4, E.easeOut); ctx.strokeStyle = `rgba(255,212,0,${1 - r})`; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(1100, 480, 30 + r * 90, 0, 7); ctx.stroke(); }
+  }
+  if (k === 2) {
+    const p = prog(lt, 0.1, 0.35, E.backOut);
+    ctx.save(); ctx.translate(960, 440); ctx.scale(p, p); rrect(-600, -210, 1200, 420, 24, '#fff'); ctx.restore();
+    stamp(ctx, lt, { text: '正解！', x: 660, y: 330, size: 90, start: 0.3, color: C.green, rot: -0.08 });
+    typewriter(ctx, lt, { text: 'AI：肺動脈は右心室から肺へ', x: 430, y: 480, size: 52, color: C.ink, start: 0.7, cps: 16 });
+    typewriter(ctx, lt, { text: '　　血液を送ります。', x: 430, y: 560, size: 52, color: C.ink, start: 1.5, cps: 16, cursor: lt > 1.5 });
+  }
+  if (k === 3) {                                            // 立体：回転するワイヤーフレーム球
+    const rot = lt * 1.4, cx = 960, cy = 430, R = 260;
+    ctx.strokeStyle = C.yellow; ctx.lineWidth = 3;
+    for (let la = -60; la <= 60; la += 30) { const y = Math.sin(la * Math.PI / 180) * R, r = Math.cos(la * Math.PI / 180) * R; ctx.beginPath(); ctx.ellipse(cx, cy + y, r, r * 0.25, 0, 0, 7); ctx.stroke(); }
+    for (let lo = 0; lo < 180; lo += 30) { const a = lo * Math.PI / 180 + rot; ctx.beginPath(); ctx.ellipse(cx, cy, Math.abs(Math.cos(a)) * R, R, 0, 0, 7); ctx.stroke(); }
+    text('3Dモデルを動画に埋め込み', cx, 790 - 40, 40, '#fff', 'center', 800);
+  }
+  ctx.fillStyle = C.navy; ctx.fillRect(0, 870, W, 210);  // 下のテロップ（マスク）
+  ctx.fillStyle = C.yellow; ctx.fillRect(0, 870, W, 8);
+  mask(ctx, lt, { lines: [E_CUTS[k]], x: W / 2, y: 1015, size: 120, color: C.white, start: 0.05, dur: 0.45 });
+}
+
+/* ============ F：おみくじサイネージ — 高速で切り替わる課題 → キネティック ============ */
+const F_WORDS = [['容量', C.blue], ['採点', C.green], ['字幕', C.red], ['視聴管理', C.blue], ['問題作成', C.green], ['保管場所', C.red]];
+function sceneF(t, d) {
+  fill(C.navy);
+  mask(ctx, t, { lines: ['今日のあなたの動画課題は？'], x: W / 2, y: 190, size: 84, color: C.white, start: 0.1 });
+  const stopAt = d - 2.2;
+  if (t < stopAt) {
+    const [w, c] = F_WORDS[Math.floor(t / 0.09) % F_WORDS.length];
+    rrect(410, 300, 1100, 420, 30, c); text(w, W / 2, 580, 220, '#fff', 'center', 900);
+    typewriter(ctx, t, { text: 'スマホで撮った瞬間が、あなたの課題', x: 420, y: 870, size: 64, color: C.yellow, start: 0.8, cps: 16 });
+  } else {
+    kinetic(ctx, t, { words: ['答えは、', 'ブースで。'], x: W / 2, y: 560, size: 210, colors: [C.white, C.yellow], start: stopAt + 0.05, maxW: W * 0.84 });
+  }
+}
+
+/* ============ CTA：誘導（5秒）— ロゴ（ワイプ）→ キネティック → ローワーサード → ラインアニメーション（矢印） ============ */
+function sceneCTA(t) {
+  fill(C.navy);
+  const cp = prog(t, 0.05, 0.4, E.expoOut);
+  if (cp > 0) { rrect(W / 2 - 520 * cp, 110, 1040 * cp, 260, 30, '#fff'); drawLogo(W / 2, 240, 720, prog(t, 0.3, 0.6, E.expoOut)); }
+  kinetic(ctx, t, { words: CONFIG.guide, x: W / 2, y: 600, size: 150, colors: [C.white, C.yellow, C.white], start: 0.7, maxW: W * 0.86 });
+  lowerThird(ctx, t, { title: CONFIG.staff, sub: CONFIG.venue, x: 120, y: 790, w: 760, size: 56, start: 1.6 });
+  line(ctx, t, { points: [[1180, 860], [1560, 860], [1780, 860]], start: 2.0, dur: 0.7, color: C.yellow, width: 18 });
+}
+
+/* ---- 構成：リールと単体 ---- */
+const PIECES = { G: [['G', 3]], A: [['A', 15]], B: [['B', 12]], C: [['C', 10]], D: [['D', 10]], E: [['E4', 12]], F: [['F', 10]], CTA: [['CTA', 5]] };
+const REELS = {
+  1: [['G', 3], ['A', 13], ['E3', 9], ['CTA', 5]],          // ①悩み編
+  2: [['G', 3], ['B', 12], ['C', 10], ['CTA', 5]],          // ②容量編
+  3: [['G', 3], ['D', 10], ['E4', 12], ['CTA', 5]],         // ③価値編
+};
+const q = new URLSearchParams(location.search);
+const TL = q.get('piece') ? PIECES[q.get('piece')] : REELS[q.get('reel') || '1'];
+window.DURATION = TL.reduce((a, s) => a + s[1], 0);
+const DRAW = { G: sceneG, A: sceneA, B: sceneB, C: sceneC, D: sceneD, E3: (t, d) => sceneE(t, d, 3), E4: (t, d) => sceneE(t, d, 4), F: sceneF, CTA: sceneCTA };
+
+window.seek = function (t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  let acc = 0;
+  for (const [name, d] of TL) {
+    if (t < acc + d || acc + d >= window.DURATION) { DRAW[name](Math.max(0, t - acc), d); break; }
+    acc += d;
+  }
+};
+window.READY.then(() => {
+  if (!navigator.webdriver) { const t0 = performance.now(); const loop = () => { window.seek(((performance.now() - t0) / 1000) % window.DURATION); requestAnimationFrame(loop); }; loop(); }
+  else window.seek(0);
+});
+</script></body></html>

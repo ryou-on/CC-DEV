@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><title>動きの見本帳</title>
+<style>html,body{margin:0;background:#000;height:100%}body{display:flex;align-items:center;justify-content:center}canvas{max-width:100vw;max-height:100vh;aspect-ratio:16/9}</style></head>
+<body><canvas id="c" width="1920" height="1080"></canvas>
+<script src="motion.js"></script>
+<script>
+/* 動きの見本帳：12種類の「動きの名前」を4秒ループで一覧表示（全セルが同じ4秒周期なので動画全体もループする） */
+const { E, clamp, prog, loopT, font, kinetic, typewriter, mask, lowerThird, countUp, bars, line, logo, stamp, wipe } = MK;
+const W = 1920, H = 1080, CW = 480, CH = 360, P = 4;            // セルの大きさ・ループ周期(秒)
+window.DURATION = 8;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+window.READY = document.fonts ? document.fonts.ready : Promise.resolve();
+const C = { blue: '#1F6FD6', green: '#2EA05A', yellow: '#FFD400', navy: '#0E1A63', light: '#EAF2FC', red: '#e8333a' };
+
+// 各セル：[日本語名, 英語名, 背景色, 描画関数(t, cell座標)]
+const CELLS = [
+  ['イージング', 'Easing', C.light, t => {
+    [['linear', E.linear], ['easeIn', E.easeIn], ['easeOut', E.easeOut]].forEach(([n, f], i) => {
+      const y = 150 + i * 70, p = f(clamp((t - 0.3) / 2));
+      ctx.fillStyle = '#c9d7ea'; ctx.fillRect(40, y, 380, 4);
+      ctx.fillStyle = [C.navy, C.blue, C.green][i]; ctx.beginPath(); ctx.arc(40 + 380 * p, y + 2, 16, 0, 7); ctx.fill();
+      font(ctx, 20, 700); ctx.textAlign = 'left'; ctx.fillStyle = C.navy; ctx.fillText(n, 40, y - 18);
+    });
+  }],
+  ['ループ', 'Loop', C.blue, t => {
+    const off = (t / P) * 80;                                          // 4秒で模様1周分ずれる＝つなぎ目なし
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 60, CW, CH - 60); ctx.clip();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 24;
+    for (let x = -CH; x < CW + CH; x += 80) { ctx.beginPath(); ctx.moveTo(x + off, 60); ctx.lineTo(x + off + CH, CH + 60); ctx.stroke(); }
+    ctx.restore(); font(ctx, 36, 900); ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText('4秒で1周', CW / 2, 225);
+  }],
+  ['ロゴアニメーション', 'Logo animation', '#fff', t => logo(ctx, t, { x: CW / 2, y: 160, r: 62, text: 'hihaho', start: 0.3 })],
+  ['キネティック・タイポグラフィ', 'Kinetic typography', C.navy, t => kinetic(ctx, t, { words: ['動画で', 'お困り', 'なら'], x: CW / 2, y: 200, size: 68, colors: ['#fff', C.yellow, '#fff'], start: 0.3, maxW: CW - 60 })],
+  ['タイプライター', 'Typewriter', C.navy, t => typewriter(ctx, t, { text: '動画の悩み、1つだけ', x: 40, y: 215, size: 40, start: 0.3, cps: 7 })],
+  ['マスク', 'Mask reveal', C.light, t => mask(ctx, t, { lines: ['LMSの容量を、', '圧迫しない。'], x: CW / 2, y: 180, size: 52, color: [C.navy, C.blue], start: 0.3 })],
+  ['ローワーサード', 'Lower third', '#dfe7f2', t => lowerThird(ctx, t, { title: '隣のPCで触れます', sub: '担当：ゆか', x: 30, y: 200, w: 380, size: 34, start: 0.5, end: 3.0 })],
+  ['カウントアップ', 'Count up', C.green, t => countUp(ctx, t, { value: 500, x: CW / 2, y: 230, size: 120, suffix: '本', start: 0.3, dur: 1.8 })],
+  ['インフォグラフィック', 'Infographic animation', '#fff', t => bars(ctx, t, { data: [{ label: '4月', value: 3 }, { label: '5月', value: 5 }, { label: '6月', value: 8 }, { label: '7月', value: 12 }], x: 40, y: 290, w: 400, h: 190, start: 0.3, hi: 3 })],
+  ['ラインアニメーション', 'Line animation', C.light, t => line(ctx, t, { points: [[60, 290], [160, 150], [300, 260], [420, 120]], start: 0.3, dur: 1.4, color: C.blue, width: 9 })],
+  ['ペタッ（スタンプ）', 'Stamp', '#fff', t => stamp(ctx, t, { text: '生協初登場', x: CW / 2, y: 210, size: 58, start: 0.4 })],
+  ['ワイプ', 'Wipe', '#fff', t => {
+    wipe(ctx, t, { x: 0, y: 60, w: CW, h: CH - 60, color: C.blue, start: 0.4, dur: 0.7 });
+    if (t > 0.8) mask(ctx, t, { lines: ['動画でお困りなら'], x: CW / 2, y: 225, size: 46, color: '#fff', start: 0.8 });
+  }],
+];
+
+window.seek = function (time) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#0b1020'; ctx.fillRect(0, 0, W, H);
+  const t = loopT(time, P);
+  CELLS.forEach(([jp, en, bg, draw], i) => {
+    const cx = (i % 4) * CW, cy = Math.floor(i / 4) * CH;
+    ctx.save(); ctx.translate(cx, cy); ctx.beginPath(); ctx.rect(4, 4, CW - 8, CH - 8); ctx.clip();
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+    draw(t);
+    const fade = clamp((t - (P - 0.35)) / 0.35);                       // 周期の最後に背景色へ戻す＝ループのつなぎ目を消す
+    if (fade > 0) { ctx.globalAlpha = fade; ctx.fillStyle = bg; ctx.fillRect(0, 56, CW, CH); ctx.globalAlpha = 1; }
+    ctx.fillStyle = 'rgba(14,26,99,0.92)'; ctx.fillRect(0, 0, CW, 56);  // 名前ラベル
+    font(ctx, 22, 800); ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.fillText(jp, 14, 37);
+    font(ctx, 14, 600); ctx.textAlign = 'right'; ctx.fillStyle = C.yellow; ctx.fillText(en, CW - 14, 36);
+    ctx.restore();
+  });
+};
+window.READY.then(() => {
+  if (!navigator.webdriver) { const t0 = performance.now(); const loop = () => { window.seek((performance.now() - t0) / 1000); requestAnimationFrame(loop); }; loop(); }
+  else window.seek(0);
+});
+</script></body></html>
