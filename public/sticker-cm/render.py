@@ -24,10 +24,13 @@ with sync_playwright() as p:
     browser.close()
 
 # 連番画像を MP4（H.264）に変換。yuv420p は QuickTime/SNS 互換のため必須
-subprocess.run([
-    "ffmpeg", "-y", "-framerate", str(FPS), "-i", str(OUT / "%05d.png"),
-    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
-    str(HERE / "sticker-cm.mp4"),
-], check=True)
+# audio.wav（make_audio.py で作成）があれば効果音も合成する
+audio = HERE / "audio.wav"
+cmd = ["ffmpeg", "-y", "-framerate", str(FPS), "-i", str(OUT / "%05d.png")]
+if audio.exists(): cmd += ["-i", str(audio)]
+cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18"]
+if audio.exists(): cmd += ["-c:a", "aac", "-b:a", "192k", "-shortest"]
+cmd += [str(HERE / "sticker-cm.mp4")]
+subprocess.run(cmd, check=True)
 shutil.rmtree(OUT)
 print("書き出し完了: sticker-cm.mp4")

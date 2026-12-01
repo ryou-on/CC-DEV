@@ -5,18 +5,19 @@
 <script>
 /* ============================================================
    シール演出：パネルにシールがまばらに貼られ、だんだん増えて、最後はパネルが見えなくなる。
-   全ての描画は seek(t) の純粋関数（乱数は固定シード）。12秒・1920x1080。
+   全ての描画は seek(t) の純粋関数（乱数は固定シード）。8秒・1920x1080。
    ============================================================ */
 const W = 1920, H = 1080;
-window.DURATION = 12;
+window.DURATION = 8;
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const PANEL = Object.assign(new Image(), { src: 'panel.png' });
 window.READY = new Promise(r => { PANEL.onload = r; PANEL.onerror = r; });
 
 /* ---- 調整パラメータ ---- */
-const T_FIRST = 0.6;        // 最初の1枚を貼る時刻(秒)
-const T_FULL = 9.4;         // 最後の1枚を貼る時刻(秒)＝ほぼ埋め尽くす時刻
+const T_FIRST = 0.35;       // 最初の1枚を貼る時刻(秒)
+const T_FULL = 4.6;         // 最後の1枚を貼る時刻(秒)＝ほぼ埋め尽くす時刻
 const CURVE = 0.33;         // 小さいほど序盤ゆっくり・終盤どっと増える
+const T_CATCH = 5.2;        // キャッチ「動画でお困りなら」が出る時刻(秒)
 const COLORS = ['#e8333a', '#1f6fd6', '#2ea05a'];   // 赤・青・緑の単色（フラット）
 
 /* ---- 固定シードの乱数（毎回同じ配置） ---- */
@@ -48,9 +49,9 @@ stickers.forEach((s, i) => { s.t = T_FIRST + (T_FULL - T_FIRST) * Math.pow(i / (
 function drawSticker(s, t) {
   const age = t - s.t;
   if (age < 0) return;
-  const p = clamp(age / 0.12);
+  const p = clamp(age / 0.1);
   const sc = 1 + (1 - outBack(p)) * -0.0 + (1 - p) * 0.55;    // 手前から「ペタッ」と押し付ける：1.55倍→等倍
-  const settle = age < 0.12 ? 0 : Math.max(0, 0.06 * Math.sin((age - 0.12) * 30) * Math.exp(-(age - 0.12) * 9));
+  const settle = age < 0.1 ? 0 : Math.max(0, 0.06 * Math.sin((age - 0.1) * 30) * Math.exp(-(age - 0.1) * 9));
   ctx.save();
   ctx.translate(s.x, s.y); ctx.rotate(s.rot); ctx.scale(sc + settle, sc + settle);
   ctx.globalAlpha = clamp(age / 0.06);
@@ -58,12 +59,42 @@ function drawSticker(s, t) {
   ctx.restore();
 }
 
+/* ---- 最後のキャッチ：紺の帯がせり出し、「動画でお困りなら」が出る（「お困り」は黄色） ---- */
+const CATCH = [['動画で', '#ffffff'], ['お困り', '#ffd400'], ['なら', '#ffffff']];
+function drawCatch(t) {
+  const a = t - T_CATCH; if (a < 0) return;
+  const bandP = 1 - Math.pow(1 - clamp(a / 0.22), 3);            // 帯が縦にせり出す
+  const bh = 380 * bandP, cy = H / 2;
+  ctx.fillStyle = '#0e1a63'; ctx.fillRect(0, cy - bh / 2, W, bh);
+  ctx.fillStyle = '#ffd400'; ctx.fillRect(0, cy - bh / 2 - 8, W * bandP, 8); ctx.fillRect(W - W * bandP, cy + bh / 2, W * bandP, 8);   // 上下の黄色いライン
+  const full = CATCH.map(c => c[0]).join('');
+  ctx.font = '900 100px "Noto Sans JP","Hiragino Sans","Yu Gothic","IPAGothic",sans-serif';
+  const size = Math.min(210, W * 0.84 / ctx.measureText(full).width * 100);
+  ctx.font = `900 ${size}px "Noto Sans JP","Hiragino Sans","Yu Gothic","IPAGothic",sans-serif`;
+  ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+  const ws = CATCH.map(c => ctx.measureText(c[0]).width);
+  let x = W / 2 - ws.reduce((p, c) => p + c, 0) / 2;
+  CATCH.forEach((c, i) => {
+    const p = clamp((a - 0.18 - i * 0.12) / 0.3);
+    const pop = p < 1 ? outBack(p) : 1;
+    ctx.save();
+    ctx.translate(x + ws[i] / 2, cy + size * 0.34); ctx.scale(pop, pop); ctx.globalAlpha = clamp(p * 3);
+    ctx.fillStyle = c[1]; ctx.strokeStyle = c[1]; ctx.lineWidth = size * 0.045;   // 縁取りで太字感を補う
+    ctx.strokeText(c[0], -ws[i] / 2, 0); ctx.fillText(c[0], -ws[i] / 2, 0);
+    ctx.restore();
+    x += ws[i];
+  });
+}
+
 window.seek = function (t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
-  const intro = clamp(t / 0.35);                               // 最初の0.35秒でパネルがふわっと出る
+  const k = t - T_CATCH, shake = (k > 0 && k < 0.35) ? Math.exp(-k * 12) : 0;   // キャッチ登場の衝撃で画面が揺れる
+  if (shake) ctx.translate(Math.sin(k * 90) * 14 * shake, Math.cos(k * 70) * 10 * shake);
+  const intro = clamp(t / 0.25);
   ctx.globalAlpha = intro; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(PANEL, 0, 0, W, H); ctx.globalAlpha = 1;
   for (const s of stickers) { if (s.t > t) break; drawSticker(s, t); }
+  drawCatch(t);
 };
 window.READY.then(() => {
   if (!navigator.webdriver) { const t0 = performance.now(); const loop = () => { window.seek(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); }; loop(); }
