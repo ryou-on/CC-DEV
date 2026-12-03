@@ -22,6 +22,17 @@ const CONFIG = {
   staff: '担当：田畑',                                      // 誘導の名前表記
   venue: '大学生協 hihaho ブース',                         // 店舗名（例：東京大学 生協ブース）
 };
+/* ---- 言語：?lang=en で英語版（G・F 課題ルーレット・CTA の文言を切り替え） ---- */
+const LANG = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'ja';
+const TXT = {
+  ja: { debut: '生協初登場', debutSize: 170,
+        fTitle: '今日のあなたの動画課題は？', fSub: 'スマホで撮った瞬間が、あなたの課題', fEnd: ['答えは、', 'ブースで。'],
+        fWords: ['容量', '採点', '字幕', '視聴管理', '問題作成', '保管場所'] },
+  en: { debut: 'NEW AT THE CO-OP', debutSize: 120,
+        fTitle: "What's your video challenge today?", fSub: 'Snap a photo — that moment is your challenge.', fEnd: ['The answer is ', 'at our booth.'],
+        fWords: ['Storage', 'Grading', 'Subtitles', 'Viewing data', 'Quizzes', 'Archiving'] },
+}[LANG];
+if (LANG === 'en') Object.assign(CONFIG, { guide: ['Try it ', 'hands-on ', 'at the next PC'], staff: 'Staff: Tabata', venue: 'hihaho booth at the University Co-op' });
 const C = { blue: '#1F6FD6', green: '#2EA05A', yellow: '#FFD400', navy: '#0E1A63', light: '#EAF2FC', red: '#e8333a', white: '#ffffff', ink: '#1b2433' };
 const img = src => Object.assign(new Image(), { src });
 const IMG = { panel: img('../sticker-cm/panel.png'), logo: img('../cm-generator/brands/hihaho/full.png') };
@@ -65,7 +76,7 @@ function band(t, start, h = 380, color = C.navy) {        // キャッチ用の�
 function sceneG(t) {
   fill(C.white);
   wipe(ctx, t, { x: 0, y: H - 40, w: W, h: 40, color: C.blue, start: 0.05, dur: 0.6 });
-  stamp(ctx, t, { text: '生協初登場', x: W / 2, y: H * 0.38, size: 170, start: 0.15 });
+  stamp(ctx, t, { text: TXT.debut, x: W / 2, y: H * 0.38, size: TXT.debutSize, start: 0.15 });
   drawLogo(W / 2, H * 0.72, 820, prog(t, 1.0, 0.7, E.expoOut));
 }
 
@@ -239,17 +250,20 @@ function sceneE(t, d, n) {
 }
 
 /* ============ F：おみくじサイネージ — 高速で切り替わる課題 → キネティック ============ */
-const F_WORDS = [['容量', C.blue], ['採点', C.green], ['字幕', C.red], ['視聴管理', C.blue], ['問題作成', C.green], ['保管場所', C.red]];
+const F_WORDS = TXT.fWords.map((w, i) => [w, [C.blue, C.green, C.red][i % 3]]);
 function sceneF(t, d) {
   fill(C.navy);
-  mask(ctx, t, { lines: ['今日のあなたの動画課題は？'], x: W / 2, y: 190, size: 84, color: C.white, start: 0.1 });
+  mask(ctx, t, { lines: [TXT.fTitle], x: W / 2, y: 190, size: 84, color: C.white, start: 0.1 });
   const stopAt = d - 2.2;
   if (t < stopAt) {
     const [w, c] = F_WORDS[Math.floor(t / 0.09) % F_WORDS.length];
-    rrect(410, 300, 1100, 420, 30, c); text(w, W / 2, 580, 220, '#fff', 'center', 900);
-    typewriter(ctx, t, { text: 'スマホで撮った瞬間が、あなたの課題', x: 420, y: 870, size: 64, color: C.yellow, start: 0.8, cps: 16 });
+    rrect(410, 300, 1100, 420, 30, c);
+    font(ctx, 220, 900); const ws = Math.min(220, 220 * 980 / ctx.measureText(w).width);   // 長い語は枠に収める
+    text(w, W / 2, 510 + ws * 0.32, ws, '#fff', 'center', 900);
+    const ss = LANG === 'en' ? 58 : 64; font(ctx, ss, 700); const sx = (W - ctx.measureText(TXT.fSub).width) / 2;   // 中央揃え
+    typewriter(ctx, t, { text: TXT.fSub, x: sx, y: 870, size: ss, color: C.yellow, start: 0.8, cps: LANG === 'en' ? 28 : 16 });
   } else {
-    kinetic(ctx, t, { words: ['答えは、', 'ブースで。'], x: W / 2, y: 560, size: 210, colors: [C.white, C.yellow], start: stopAt + 0.05, maxW: W * 0.84 });
+    kinetic(ctx, t, { words: TXT.fEnd, x: W / 2, y: 560, size: 210, colors: [C.white, C.yellow], start: stopAt + 0.05, maxW: W * 0.84 });
   }
 }
 
