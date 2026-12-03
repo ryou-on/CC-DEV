@@ -329,12 +329,13 @@ function sceneHOLD(t, d, name) {
 
 /* ---- 構成：リールと単体 ---- */
 const PIECES = { G: [['G', 3]], A: [['A', 15]], B: [['B', 12]], C: [['C', 10]], D: [['D', 10]], E: [['E4', 12]], F: [['F', 10]], H: [['H', 9]], CTA: [['CTA', 5]] };
-// 編集版：各動画の最後で5秒止めて hihaho ロゴ → フェードアウト → 次の動画はフェードイン（社名・大学名は伏せる）
+// 編集版：1セット＝「G 生協初登場（オープニング）→ コンテンツ → 止め＋hihaho ロゴ（5秒）」。セットの頭はフェードイン、終わりはフェードアウト
+// （社名・大学名は伏せる）
 const HOLD_SEC = 5;
-const withHolds = list => list.flatMap(([name, d]) => [[name, d], ['HOLD:' + name + ':' + d, HOLD_SEC]]);
+const asSets = list => list.flatMap(([name, d]) => [['G', 3], [name, d], ['HOLD:' + name + ':' + d, HOLD_SEC]]);
 const MIXES = {
-  main: withHolds([['G', 3], ['A', 15], ['B', 12], ['C', 10], ['D2', 7], ['E4', 12], ['H', 9], ['CTA', 5]]),
-  roulette: withHolds([['F', 10]]),                       // 課題ルーレット（別動画）
+  main: asSets([['A', 15], ['B', 12], ['C', 10], ['D2', 7], ['E4', 12], ['H', 9], ['CTA', 5]]),
+  roulette: asSets([['F', 10]]),                          // 課題ルーレット（別動画）
 };
 const REELS = {
   1: [['G', 3], ['A', 13], ['H', 9], ['CTA', 5]],           // ①悩み編（悩み→実績→誘導）
@@ -413,7 +414,9 @@ window.seek = function (t) {
       if (hold) sceneHOLD(lt, d, name); else DRAW[name](lt, d);
       if (MIX) {                                           // 動画はフェードインで始まり、止め（ロゴ）の最後にフェードアウト
         const first = acc === 0, last = acc + d >= window.DURATION - 1e-6;
-        const fi = hold ? 0 : first ? 0.6 : 0.5, fo = hold ? (last ? 0.8 : 0.5) : 0;
+        // G（オープニング）：フェードインで始まり、短い暗転でコンテンツへ／コンテンツ：暗転明け／止め：最後にフェードアウト
+        const fi = hold ? 0 : name === 'G' ? (first ? 0.6 : 0.5) : 0.25;
+        const fo = hold ? (last ? 0.8 : 0.5) : name === 'G' ? 0.25 : 0;
         const a = Math.max(fi ? clamp(1 - lt / fi) : 0, fo ? clamp((lt - (d - fo)) / fo) : 0);
         if (a > 0) { ctx.globalAlpha = 1; ctx.fillStyle = `rgba(0,0,0,${a})`; ctx.fillRect(0, 0, W, H); }
       }
