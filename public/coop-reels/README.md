@@ -27,6 +27,24 @@
 | `out/edit-roulette-23s.mp4` | F 課題ルーレット | 23秒（1セット） |
 | `out/edit-roulette-en-23s.mp4` | F 課題ルーレット（英語版。`?mix=roulette&lang=en`） | 23秒（1セット） |
 
+**セットごとの分割版**（`out/sets/`。本編 `edit-main-139s.mp4` をセットの境目で切ったもの。各本とも頭フェードイン・終わりフェードアウト）
+
+| ファイル | コンテンツ | 長さ |
+|---|---|---|
+| `out/sets/set-A-okomari-seal-26s.mp4` | A お困りシール | 26秒 |
+| `out/sets/set-B-youryou-25s.mp4` | B 容量パンパン | 25秒 |
+| `out/sets/set-C-sutenaide-23s.mp4` | C 捨てないで | 23秒 |
+| `out/sets/set-D-kinou-18s.mp4` | D 機能紹介（金額なし） | 18秒 |
+| `out/sets/set-E-demo-25s.mp4` | E 3秒デモ | 25秒 |
+| `out/sets/set-H-jirei-22s.mp4` | H 導入事例（伏せ字） | 22秒 |
+
+本編を作り直したら、`out/` で次を実行して分割し直す：
+```bash
+mkdir -p sets; start=0
+for x in A-okomari-seal:26 B-youryou:25 C-sutenaide:23 D-kinou:18 E-demo:25 H-jirei:22; do n=${x%%:*}; d=${x##*:}
+  ffmpeg -y -ss $start -t $d -i edit-main-139s.mp4 -c:v libx264 -pix_fmt yuv420p -crf 18 -c:a aac -b:a 192k sets/set-$n-${d}s.mp4; start=$((start+d)); done
+```
+
 伏せ字の表記：ベネッセコーポレーション→大手学習教材メーカー／佐賀大学→国立大学（医学部・看護学・教養教育）／東京工科大学→私立大学（工科系）／産業医科大学→私立の医科大学
 
 ## リール構成（秒）
