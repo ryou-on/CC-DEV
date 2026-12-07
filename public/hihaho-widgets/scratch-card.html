@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>スクラッチカード</title>
+<!-- hihaho の iFrame 用スクラッチカード v1.0
+     ・背景は透明。削った所から、iFrame の下にある動画の映像（答え）が見える
+     ・半分ほど削ると残りが自動で消える。右下の ↺ でやり直せる
+     ・どの大きさの枠でも収まる（文字と削る太さは枠の大きさに合わせて伸び縮みする）
+     URL の後ろに付けて変えられるもの（すべて省略可）
+       ?title=スクラッチ&hint=なぞって削ってください&color=teal|navy|gold|silver&clear=50&reset=0
+-->
+<style>
+html,body{margin:0;height:100%;background:transparent!important;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;transition:opacity .9s ease}
+#cv.on{cursor:grabbing}
+#cv.done{opacity:0;pointer-events:none}
+#again{position:absolute;right:3%;bottom:3%;width:clamp(36px,9vmin,64px);height:clamp(36px,9vmin,64px);border-radius:50%;border:0;
+  background:rgba(13,43,62,.78);color:#fff;font:700 clamp(18px,4.6vmin,32px)/1 system-ui,sans-serif;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .4s .6s}
+#again.show{opacity:1;pointer-events:auto}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<button id="again" aria-label="もう一度">↺</button>
+<script>
+const Q = new URLSearchParams(location.search);
+const TITLE = Q.get('title') || 'スクラッチ';
+const HINT = Q.get('hint') || 'なぞって削ってください';
+const CLEAR = Math.min(90, Math.max(10, +Q.get('clear') || 50)) / 100;  // 何割削ったら残りを消すか
+const SHOW_RESET = Q.get('reset') !== '0';
+const PAL = {
+  teal:   ['#0E7F8B', '#22A6B3', '#6FD0D8', '#22A6B3', '#0E7F8B'],
+  navy:   ['#0D2B3E', '#1D4A66', '#3C7393', '#1D4A66', '#0D2B3E'],
+  gold:   ['#B9811A', '#F5A623', '#FFE29A', '#F5A623', '#B9811A'],
+  silver: ['#8E9AA3', '#C9D2D8', '#F3F6F8', '#C9D2D8', '#8E9AA3'],
+};
+const COLORS = PAL[Q.get('color')] || PAL.teal;
+const INK = Q.get('color') === 'silver' || Q.get('color') === 'gold' ? '#13242E' : '#FFFFFF';
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d', { willReadFrequently: true });
+const again = document.getElementById('again');
+let W = 0, H = 0, dpr = 1, brush = 60, down = false, last = null, cleared = false, moved = 0;
+
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+
+function paint() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  cleared = false; cv.classList.remove('done'); again.classList.remove('show');
+  const m = Math.min(W, H);
+
+  // 金属の光り方（斜めのグラデーション）
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  COLORS.forEach((c, i) => g.addColorStop(i / (COLORS.length - 1), c));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // 細い斜線
+  ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = Math.max(1, m * 0.004);
+  const step = Math.max(10, m * 0.035);
+  for (let x = -H; x < W; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + H, H); ctx.stroke(); }
+  // 小さなきらめき
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  for (let i = 0; i < 26; i++) {
+    const x = ((i * 397) % 1000) / 1000 * W, y = ((i * 619 + 131) % 1000) / 1000 * H, s = m * (0.006 + (i % 3) * 0.004);
+    ctx.beginPath(); ctx.moveTo(x, y - s * 2); ctx.lineTo(x + s * .5, y); ctx.lineTo(x, y + s * 2); ctx.lineTo(x - s * .5, y); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - s * 2, y); ctx.lineTo(x, y + s * .5); ctx.lineTo(x + s * 2, y); ctx.lineTo(x, y - s * .5); ctx.fill();
+  }
+  // 内側の点線の枠
+  const pad = m * 0.05;
+  ctx.setLineDash([m * 0.02, m * 0.014]); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = Math.max(2, m * 0.006);
+  rr(pad, pad, W - pad * 2, H - pad * 2, m * 0.04); ctx.stroke(); ctx.setLineDash([]);
+
+  // 中央のコイン「?」
+  const cx = W / 2, cy = H * 0.42, r = m * 0.17;
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = m * 0.03; ctx.shadowOffsetY = m * 0.01;
+  ctx.fillStyle = '#F5A623'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.lineWidth = r * 0.12; ctx.strokeStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.86, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `900 ${r * 1.15}px "Hiragino Sans","Noto Sans JP",system-ui,sans-serif`; ctx.fillText('?', cx, cy + r * 0.05);
+
+  // 文字（文字も削れる）
+  const fit = (txt, size, weight) => { let s = size; do { ctx.font = `${weight} ${s}px "Hiragino Sans","Noto Sans JP",system-ui,sans-serif`; s *= 0.94; } while (ctx.measureText(txt).width > W - pad * 3 && s > 8); };
+  ctx.fillStyle = INK; ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = m * 0.01;
+  fit(TITLE, m * 0.11, 900); ctx.fillText(TITLE, cx, cy + r + m * 0.13);
+  fit(HINT, m * 0.05, 700); ctx.globalAlpha = .92; ctx.fillText(HINT, cx, cy + r + m * 0.24);
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+
+  brush = Math.max(28, m * 0.16);
+}
+
+function pos(e) { const b = cv.getBoundingClientRect(); const p = e.touches ? e.touches[0] : e; return { x: p.clientX - b.left, y: p.clientY - b.top }; }
+function dig(a, b) {
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = brush;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x + 0.01, b.y); ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+}
+function ratio() {
+  const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+  let t = 0, n = 0;
+  for (let i = 3; i < d.length; i += 4 * 23) { n++; if (d[i] < 128) t++; }
+  return t / n;
+}
+function check() {
+  if (cleared || ratio() < CLEAR) return;
+  cleared = true; cv.classList.add('done');
+  if (SHOW_RESET) again.classList.add('show');
+}
+function start(e) { if (cleared) return; if (e.cancelable) e.preventDefault(); down = true; cv.classList.add('on'); last = pos(e); dig(last, last); }
+function move(e) {
+  if (!down || cleared) return; if (e.cancelable) e.preventDefault();
+  const p = pos(e); dig(last, p); moved += Math.hypot(p.x - last.x, p.y - last.y); last = p;
+  if (moved > brush * 4) { moved = 0; check(); }   // なぞっている途中でもときどき確かめる
+}
+function end() { if (!down) return; down = false; cv.classList.remove('on'); check(); }
+
+cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); start(e); });
+cv.addEventListener('pointermove', move);
+cv.addEventListener('pointerup', end);
+cv.addEventListener('pointercancel', end);
+again.addEventListener('click', paint);
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (!cleared) paint(); }, 150); });
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(paint);
+paint();
+</script>
+</body>
+</html>
