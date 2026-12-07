@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>ボールペンスクラッチ</title>
-<!-- hihaho の iFrame 用「ボールペンを当てよう」スクラッチ v1.1
+<!-- hihaho の iFrame 用「ボールペンを当てよう」スクラッチ v1.2
      ・シルバーの面をなぞって削ると「当たり！」とボールペンの写真・商品名が出る
      ・当たるボールペンは4種類（SPLINE ブラック／グレー／ピンク、hihaho）から毎回ランダム
      ・半分ほど削ると残りが自動で消える。下の「もう一度やってみる」でやり直し（別のボールペンになる）
@@ -38,14 +38,17 @@ html,body{margin:0;height:100%;background:transparent!important;overflow:hidden;
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;transition:opacity .9s ease}
 #cv.on{cursor:grabbing}
 #cv.done{opacity:0;pointer-events:none}
+#cv.pre{background:linear-gradient(135deg,#9AA5AD 0%,#D3DAE0 30%,#F6F8FA 50%,#C4CCD3 70%,#9AA5AD 100%)}  /* 絵を描き終えるまで、CSSの面で下を隠しておく */
+#prize{visibility:hidden}
+body.ready #prize{visibility:visible}
 #fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #again{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);border:0;border-radius:999px;cursor:pointer;white-space:nowrap;
   padding:clamp(6px,1.6vmin,12px) clamp(14px,4vmin,28px);background:rgba(13,43,62,.82);color:#fff;
   font:700 clamp(12px,3.4vmin,20px)/1.2 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;letter-spacing:.04em;
-  box-shadow:0 2px 8px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:opacity .4s .8s,background .15s}
+  box-shadow:0 2px 8px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:opacity .15s,background .15s}
 #again:hover{background:rgba(13,43,62,.95)}
 #again:active{transform:translateX(-50%) scale(.96)}
-#again.show{opacity:1;pointer-events:auto}
+#again.show{opacity:1;pointer-events:auto;transition:opacity .4s .8s,background .15s}
 </style>
 </head>
 <body>
@@ -56,7 +59,7 @@ html,body{margin:0;height:100%;background:transparent!important;overflow:hidden;
     <div class="name" id="name"></div>
   </div>
   <canvas id="fx"></canvas>
-  <canvas id="cv"></canvas>
+  <canvas id="cv" class="pre"></canvas>
   <button id="again">↺ もう一度やってみる</button>
 </div>
 <script>
@@ -93,7 +96,8 @@ function paint() {
   for (const c of [cv, fx]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
-  cleared = false; dug = false; cv.classList.remove('done'); again.classList.remove('show');
+  cleared = false; dug = false; cv.style.transition = 'none'; cv.classList.remove('done'); void cv.offsetWidth; cv.style.transition = '';  // やり直しのとき、ふわっと戻る間に下が見えないように
+  again.classList.remove('show');
   const m = Math.min(W, H);
 
   // シルバーの面
@@ -141,6 +145,7 @@ function paint() {
   fit('なぞって削ってください', m * .045, 700, maxW); ctx.fillText('なぞって削ってください', cx, y1 + m * .26);
 
   brush = Math.max(28, m * .15);
+  if (W > 0 && H > 0) { cv.classList.remove('pre'); document.body.classList.add('ready'); }
 }
 
 function pos(e) { const b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
