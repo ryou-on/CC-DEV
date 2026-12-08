@@ -12,6 +12,8 @@ with sync_playwright() as p:
     b = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
     pg = b.new_page(viewport={"width": 1920, "height": 1080})
     pg.goto(html.as_uri() + query); pg.evaluate("window.READY")
+    cw, ch = pg.evaluate("[document.querySelector('canvas').width, document.querySelector('canvas').height]")
+    pg.set_viewport_size({"width": cw, "height": ch})   # 縦長のキャンバスもそのままの大きさで撮る
     n = int(round(pg.evaluate("window.DURATION") * fps))
     for i in range(n):
         pg.evaluate(f"window.seek({i / fps})")

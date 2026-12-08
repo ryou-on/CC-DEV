@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><title>生協ブース 縦型キャッチ</title>
+<style>html,body{margin:0;background:#000;height:100%}body{display:flex;align-items:center;justify-content:center}canvas{max-width:100vw;max-height:100vh;aspect-ratio:9/16}</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script src="../motion-kit/motion.js"></script>
+<script>
+/* ============================================================
+   生協ブース 縦型キャッチ（1080x1920）— 通りすがりに1〜2秒で伝わる「動くポスター」
+   ・見出しは出しっぱなし（いつ見ても伝わる）。動くのは中央と帯の点滅だけ
+   ・動きは LOOP 秒で必ず元に戻る＝継ぎ目のないループ（短いループを書き出して ffmpeg で繰り返す）
+   ?p=1 この動画、押せます。 / ?p=5 先生、授業動画ありますか？ / ?p=8 生協初登場｜触れる動画 実演中
+   ============================================================ */
+const { E, clamp, prog, font, stamp } = MK;
+const W = 1080, H = 1920;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const C = { blue: '#1F6FD6', green: '#2EA05A', yellow: '#FFD400', navy: '#0E1A63', light: '#EAF2FC', red: '#e8333a', white: '#ffffff', ink: '#1b2433', gray: '#9aa7b8' };
+const P = new URLSearchParams(location.search).get('p') || '1';
+const LOOPS = { 1: 3.2, 5: 4.0, 8: 3.2 };
+const LOOP = LOOPS[P];
+window.DURATION = LOOP;                                     // 1ループ分だけ書き出す（繰り返しは ffmpeg）
+const LOGO = Object.assign(new Image(), { src: '../cm-generator/brands/hihaho/full.png' });
+window.READY = Promise.all([new Promise(r => { LOGO.onload = r; LOGO.onerror = r; }), document.fonts ? document.fonts.ready : Promise.resolve()]);
+
+/* ---- 共通の描画 ---- */
+const fill = c => { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); };
+function rrect(x, y, w, h, r, color, stroke = null, lw = 4) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); if (color) { ctx.fillStyle = color; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
+function text(s, x, y, size, color, align = 'center', weight = 900) { font(ctx, size, weight); ctx.textAlign = align; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function fitSize(s, size, maxW, weight = 900) { font(ctx, size, weight); const w = ctx.measureText(s).width; return w > maxW ? size * maxW / w : size; }
+// 見出し：行ごとに [文字, 色] の配列。幅に収まるよう自動で縮める
+function headline(lines, y, size, lineGap = 1.18) {
+  lines.forEach((parts, i) => {
+    const full = parts.map(p => p[0]).join(''), s = fitSize(full, size, W * 0.88);
+    font(ctx, s, 900); let x = W / 2 - ctx.measureText(full).width / 2;
+    parts.forEach(([str, col]) => { ctx.textAlign = 'left'; ctx.fillStyle = col; ctx.fillText(str, x, y + i * size * lineGap); x += ctx.measureText(str).width; });
+  });
+}
+const blink = (t, hz = 2) => Math.floor(t * hz * 2) % 2 === 0;   // 点滅（ループ周期に合う速さで使う）
+// 下の帯：ロゴ（白い板）＋一言＋点滅する赤ランプ
+function band(t, msg) {
+  const y = H - 300; ctx.fillStyle = C.navy; ctx.fillRect(0, y, W, 300);
+  ctx.fillStyle = C.yellow; ctx.fillRect(0, y, W, 10);
+  rrect(40, y + 75, 300, 150, 22, '#fff');
+  if (LOGO.width) { const w = 250, h = w * LOGO.height / LOGO.width; ctx.drawImage(LOGO, 65, y + 150 - h / 2, w, h); }
+  const on = blink(t, 1.25);                               // 0.4秒ごとに点灯／消灯（3.2秒・4秒のループで割り切れる）
+  ctx.fillStyle = on ? C.red : '#5a1d2a'; ctx.beginPath(); ctx.arc(395, y + 150, 24, 0, 7); ctx.fill();
+  if (on) { ctx.fillStyle = 'rgba(232,51,58,0.35)'; ctx.beginPath(); ctx.arc(395, y + 150, 40, 0, 7); ctx.fill(); }
+  const s = fitSize(msg, 72, W - 480, 900); text(msg, 440, y + 150 + s * 0.35, s, '#fff', 'left');
+}
+// スマホの枠
+function phone(x, y, w, h, drawScreen) {
+  rrect(x, y, w, h, 70, '#11151c');
+  const m = 26; ctx.save(); ctx.beginPath(); ctx.roundRect(x + m, y + m, w - 2 * m, h - 2 * m, 48); ctx.clip();
+  drawScreen(x + m, y + m, w - 2 * m, h - 2 * m); ctx.restore();
+  rrect(x + w / 2 - 70, y + 34, 140, 26, 13, '#11151c');   // 上部のノッチ
+}
+// 指（押す手）
+function finger(x, y, press = 0) {
+  ctx.save(); ctx.translate(x, y); const s = 1 - press * 0.12; ctx.scale(s, s);
+  ctx.fillStyle = '#f3c9a8'; ctx.strokeStyle = '#8a5a3c'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.roundRect(-34, 0, 68, 190, 34); ctx.fill(); ctx.stroke();              // 人差し指
+  ctx.beginPath(); ctx.roundRect(-70, 150, 150, 170, 50); ctx.fill(); ctx.stroke();          // 手の甲
+  ctx.fillStyle = '#ffe3d3'; ctx.beginPath(); ctx.roundRect(-20, 14, 40, 44, 16); ctx.fill(); // 爪
+  ctx.restore();
+}
+function ripple(x, y, t, start) {                          // 押した場所に広がる輪
+  const r = prog(t, start, 0.5, E.easeOut); if (r <= 0 || r >= 1) return;
+  ctx.strokeStyle = `rgba(255,212,0,${1 - r})`; ctx.lineWidth = 12; ctx.beginPath(); ctx.arc(x, y, 40 + r * 140, 0, 7); ctx.stroke();
+}
+
+/* ---- 「押せる動画」の実演（P1・P8 共通）：動画→ボタンを押す→クイズに切り替わる→正解→元の動画へ ---- */
+function tapDemo(t, px, py, pw, ph) {
+  const L = 3.2;
+  const slideIn = prog(t, 0.85, 0.35, E.expoOut), slideOut = prog(t, 2.6, 0.45, E.easeInOut);
+  phone(px, py, pw, ph, (x, y, w, h) => {
+    // 画面A：授業動画（再生中）＋押せるボタン
+    const ax = x - w * (slideIn - slideOut) * 0;          // A は動かさず、B を上に重ねる
+    const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, '#2b4f86'); g.addColorStop(1, '#16253f');
+    ctx.fillStyle = g; ctx.fillRect(ax, y, w, h);
+    text('授業動画', x + w / 2, y + h * 0.3, 58, 'rgba(255,255,255,0.85)', 'center', 800);
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(x + 40, y + h - 70, w - 80, 10);
+    ctx.fillStyle = C.red; ctx.fillRect(x + 40, y + h - 70, (w - 80) * (0.25 + 0.5 * (t / L)), 10);
+    const pulse = 1 + 0.05 * Math.sin(t / L * Math.PI * 2 * 4);              // ボタンの脈打ち（ループ周期で4回）
+    ctx.save(); ctx.translate(x + w / 2, y + h * 0.62); ctx.scale(pulse, pulse);
+    rrect(-230, -70, 460, 140, 70, C.yellow); text('▶ 押してみる', 0, 24, 62, C.navy, 'center', 900); ctx.restore();
+    // 画面B：クイズ（右から入って、左へ出る）
+    const k = slideIn - slideOut; if (k > 0) {
+      const bx = x + w * (1 - slideIn) - w * slideOut;
+      ctx.fillStyle = '#fff'; ctx.fillRect(bx, y, w, h);
+      text('Q. 正しいのは？', bx + w / 2, y + h * 0.2, 62, C.navy, 'center', 900);
+      ['A　選択肢 1', 'B　選択肢 2'].forEach((c, i) => {
+        const sel = i === 1 && t > 1.5 && t < 2.6;
+        rrect(bx + 50, y + h * 0.3 + i * 170, w - 100, 130, 24, sel ? C.green : '#eef3f9', sel ? null : '#c9d7ea', 4);
+        text(c, bx + 90, y + h * 0.3 + i * 170 + 85, 52, sel ? '#fff' : C.ink, 'left', 800);
+      });
+      if (t > 1.85 && t < 2.6) stamp(ctx, t, { text: '正解！', x: bx + w / 2, y: y + h * 0.74, size: 110, start: 1.85, color: C.green, rot: -0.08 });
+    }
+  });
+  // 指：右下から来てボタンを押し（0.75秒）、クイズで「B」を押し（1.45秒）、元の位置へ戻る
+  const bx0 = px + pw / 2, by0 = py + 26 + (ph - 52) * 0.62;
+  const qx = px + pw / 2, qy = py + 26 + (ph - 52) * 0.3 + 170 + 65;
+  const home = [W + 160, py + ph + 120];                 // 待機位置は画面の外
+  let fx, fy;
+  if (t < 0.75) { const p = prog(t, 0.05, 0.7, E.easeInOut); fx = home[0] + (bx0 - home[0]) * p; fy = home[1] + (by0 - home[1]) * p; }
+  else if (t < 1.45) { const p = prog(t, 0.95, 0.5, E.easeInOut); fx = bx0 + (qx - bx0) * p; fy = by0 + (qy - by0) * p; }
+  else { const p = prog(t, 1.55, 1.1, E.easeInOut); fx = qx + (home[0] - qx) * p; fy = qy + (home[1] - qy) * p; }
+  const press = (t > 0.72 && t < 0.86) || (t > 1.42 && t < 1.56) ? 1 : 0;
+  ripple(bx0, by0, t, 0.75); ripple(qx, qy, t, 1.45);
+  finger(fx - 10, fy - 6, press);
+}
+
+/* ============ P1：この動画、押せます。 ============ */
+function p1(t) {
+  fill(C.blue);
+  headline([[['この動画、', C.white]], [['押せます。', C.yellow]]], 250, 170);
+  tapDemo(t, 230, 560, 620, 1000);
+  band(t, '生協初登場｜実演中');
+}
+
+/* ============ P5：先生、授業動画ありますか？ ============ */
+function p5(t) {
+  fill(C.navy);
+  headline([[['先生、', C.yellow]], [['授業動画', C.white]], [['ありますか？', C.white]]], 230, 150);
+  // 動画ファイルが順に「押せる動画」に変わる → しばらく見せる → 元に戻る（4秒で1周）
+  const cols = 3, tw = 260, th = 190, gx = 40, gy = 50, x0 = (W - (cols * tw + (cols - 1) * gx)) / 2, y0 = 760;
+  for (let i = 0; i < 6; i++) {
+    const x = x0 + (i % cols) * (tw + gx), y = y0 + Math.floor(i / cols) * (th + gy);
+    const on = prog(t, 0.3 + i * 0.22, 0.25, E.backOut), off = prog(t, 3.4, 0.45, E.easeInOut);
+    const k = on * (1 - off);
+    rrect(x, y, tw, th, 22, k > 0.5 ? C.blue : '#2a356f');
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.moveTo(x + tw * 0.42, y + th * 0.3); ctx.lineTo(x + tw * 0.62, y + th * 0.5); ctx.lineTo(x + tw * 0.42, y + th * 0.7); ctx.fill();
+    text('.mp4', x + tw - 20, y + th - 18, 30, 'rgba(255,255,255,0.6)', 'right', 700);
+    if (k > 0) {                                          // 「？」バッジ（押せる印）がペタッと付く
+      ctx.save(); ctx.translate(x + tw - 18, y + 18); ctx.scale(k, k);
+      ctx.fillStyle = C.yellow; ctx.beginPath(); ctx.arc(0, 0, 46, 0, 7); ctx.fill();
+      text('？', 0, 20, 58, C.navy, 'center', 900); ctx.restore();
+    }
+  }
+  headline([[['その動画、', C.white]], [['押せる動画', C.yellow], ['に。', C.white]]], 1330, 104);
+  band(t, '生協初登場｜実演中');
+}
+
+/* ============ P8：生協初登場｜触れる動画 実演中 ============ */
+function p8(t) {
+  fill(C.white);
+  stamp(ctx, t + 10, { text: '生協初登場', x: W / 2, y: 190, size: 140, start: 0, color: C.red });   // 常に押された状態で表示
+  headline([[['触れる動画', C.navy]]], 450, 150);
+  const on = blink(t, 1.25);                               // 「実演中」の回転灯
+  ctx.fillStyle = on ? C.red : '#f3b8bb'; ctx.beginPath(); ctx.arc(330, 580, 34, 0, 7); ctx.fill();
+  if (on) { ctx.fillStyle = 'rgba(232,51,58,0.3)'; ctx.beginPath(); ctx.arc(330, 580, 58, 0, 7); ctx.fill(); }
+  text('実演中', 400, 622, 120, C.red, 'left', 900);
+  tapDemo(t, 270, 720, 540, 880);
+  band(t, '隣のPCで、触れます →');
+}
+
+const DRAW = { 1: p1, 5: p5, 8: p8 };
+window.seek = function (t) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; DRAW[P](((t % LOOP) + LOOP) % LOOP); };
+window.READY.then(() => {
+  if (!navigator.webdriver) { const t0 = performance.now(); const loop = () => { window.seek((performance.now() - t0) / 1000); requestAnimationFrame(loop); }; loop(); }
+  else window.seek(0);
+});
+</script></body></html>
