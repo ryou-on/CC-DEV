@@ -8,7 +8,7 @@
    生協ブース 縦型キャッチ v2（1080x1920）— 通りすがりに1〜2秒で伝わる「動くポスター」
    ・見出しは出しっぱなし。動くのは中央の実演・帯のランプ・ふちの電飾だけ
    ・動きは LOOP 秒で必ず元に戻る＝継ぎ目のないループ
-   ?p=1 この動画、押せます。（全員向け） / ?p=2 動画をスクラッチ ボールペン進呈（キャンペーン） / ?p=3 この心臓、動かせます。実際に試せます！（実物で引きつける） / ?p=5 先生、その動画 見られてますか？（先生向け）
+   ?p=1 この動画、押せます。（全員向け） / ?p=2 動画をスクラッチ ボールペン進呈（キャンペーン） / ?p=3 この心臓、押せます。実際に試せます！（本物の3Dモデルを題材に、解説と質問を見せる） / ?p=5 先生、その動画 見られてますか？（先生向け）
    ?p=8 生協初登場｜押せる動画 実演中（イベント感） / ?p=9 見たふり、バレます。（学生向け）
    ============================================================ */
 const { E, clamp, prog, font, stamp } = MK;
@@ -23,13 +23,14 @@ const CONFIG = {
 };
 const C = { blue: '#1F6FD6', green: '#2EA05A', yellow: '#FFD400', navy: '#0E1A63', light: '#EAF2FC', red: '#e8333a', white: '#ffffff', ink: '#1b2433' };
 const P = new URLSearchParams(location.search).get('p') || '1';
-const LOOP = { 1: 3.2, 2: 4.0, 3: 3.2, 5: 4.0, 8: 3.2, 9: 4.0, logo: 2.0 }[P];   // logo＝動画と動画の間に入れるロゴキャッチ
+const LOOP = { 1: 3.2, 2: 4.0, 3: 4.0, 5: 4.0, 8: 3.2, 9: 4.0, logo: 2.0 }[P];   // logo＝動画と動画の間に入れるロゴキャッチ
 window.DURATION = LOOP;                                     // 1ループ分だけ書き出す（繰り返しは ffmpeg）
 const LOGO = Object.assign(new Image(), { src: '../cm-generator/brands/hihaho/full.png' });
 const HAND = Object.assign(new Image(), { src: 'hand.png' });         // 指の素材（指先は画像内の HAND_TIP）
 const TAPL = Object.assign(new Image(), { src: 'taplines.png' });     // タップの印（黄色い線）
 const HAND_TIP = [110, 11];
-window.READY = Promise.all([...[LOGO, HAND, TAPL].map(i => new Promise(r => { i.onload = r; i.onerror = r; })), document.fonts ? document.fonts.ready : Promise.resolve()]);
+const HEART = Object.assign(new Image(), { src: 'heart.png' });       // 心臓の3Dモデルの静止画（Sketchfab・CC BY 4.0。クレジットは p3 内に表示）
+window.READY = Promise.all([...[LOGO, HAND, TAPL, HEART].map(i => new Promise(r => { i.onload = r; i.onerror = r; })), document.fonts ? document.fonts.ready : Promise.resolve()]);
 
 /* ---- 共通の描画 ---- */
 const fill = c => { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); };
@@ -182,54 +183,50 @@ function p2(t) {
   band(t); marquee(t, C.red);
 }
 
-/* ============ P3：この心臓、動かせます。実際に試せます！（拍動する心臓を、指で回して、押すと解説） ============ */
-// ※心臓は絵。実際の hihaho のデモ画面を収録したら、drawHeart の部分を映像に差し替える
-function drawHeart(cx, cy, R, ang, beat) {
-  const sx = Math.cos(ang), k = 1 + 0.07 * beat;              // sx：横につぶして回転に見せる／beat：拍動
-  ctx.save(); ctx.translate(cx, cy); ctx.scale(k, k); ctx.rotate(-0.22);
-  // 血管（大動脈・肺動脈・大静脈）
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#b3202a'; ctx.lineWidth = R * 0.3; ctx.beginPath(); ctx.moveTo(sx * R * 0.05, -R * 0.55); ctx.quadraticCurveTo(sx * R * 0.1, -R * 1.25, sx * R * 0.75, -R * 1.2); ctx.stroke();
-  ctx.strokeStyle = '#2f62c9'; ctx.lineWidth = R * 0.24; ctx.beginPath(); ctx.moveTo(sx * -R * 0.35, -R * 0.6); ctx.lineTo(sx * -R * 0.5, -R * 1.3); ctx.stroke();
-  ctx.strokeStyle = '#d8434d'; ctx.lineWidth = R * 0.2; ctx.beginPath(); ctx.moveTo(sx * R * 0.4, -R * 0.55); ctx.lineTo(sx * R * 0.25, -R * 1.05); ctx.stroke();
-  // 本体
-  ctx.save(); ctx.scale(sx || 0.001, 1);
-  const g = ctx.createRadialGradient(-R * 0.35, -R * 0.35, R * 0.1, 0, 0, R * 1.4); g.addColorStop(0, '#ff7f86'); g.addColorStop(0.5, '#e0343f'); g.addColorStop(1, '#8e1420');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, R * 0.95);
-  ctx.bezierCurveTo(-R * 1.55, -R * 0.05, -R * 0.8, -R * 1.2, 0, -R * 0.48); ctx.bezierCurveTo(R * 0.8, -R * 1.2, R * 1.55, -R * 0.05, 0, R * 0.95); ctx.fill();
-  ctx.strokeStyle = 'rgba(120,10,25,0.55)'; ctx.lineWidth = R * 0.05; ctx.beginPath(); ctx.moveTo(-R * 0.1, -R * 0.4); ctx.quadraticCurveTo(R * 0.25, R * 0.2, R * 0.05, R * 0.85); ctx.stroke();   // 心室の境目
-  ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.beginPath(); ctx.ellipse(-R * 0.45, -R * 0.38, R * 0.26, R * 0.14, -0.6, 0, 7); ctx.fill();   // つや
-  ctx.restore(); ctx.restore();
-}
+/* ============ P3：この心臓、押せます。実際に試せます！ ============
+   心臓は「授業動画の題材」。見せる機能は製品の本筋（押せる印で解説 → 質問に答える）。3Dを回す見せ方はしない。
+   画像：Sketchfab「Beating-heart」by jalmer（原作 Dreamwasabducted）CC BY 4.0 — 作者表示が必須なので枠内にクレジットを出す */
 function p3(t) {
   fill('#fff4f2'); ribbon();
-  headline([[['この心臓、', C.navy]], [['動かせます。', C.red]]], 300, 172);
-  const fx0 = 150, fy0 = 560, fw = 780, fh = 690;              // 動画の枠
+  headline([[['この心臓、', C.navy]], [['押せます。', C.red]]], 300, 172);
+  const fx0 = 110, fy0 = 560, fw = 860, fh = 720, cx = fx0 + fw / 2;      // 動画の枠
   rrect(fx0, fy0, fw, fh, 40, C.ink);
-  ctx.save(); ctx.beginPath(); ctx.roundRect(fx0 + 18, fy0 + 18, fw - 36, fh - 36, 26); ctx.clip();
-  const g = ctx.createLinearGradient(0, fy0, 0, fy0 + fh); g.addColorStop(0, '#12233f'); g.addColorStop(1, '#0a1428'); ctx.fillStyle = g; ctx.fillRect(fx0, fy0, fw, fh);
-  const drag = prog(t, 0.35, 1.1, E.easeInOut), ang = drag * Math.PI * 2;                                  // 指でなぞると1回転
-  const ph = (t % 0.8) / 0.8, beat = Math.max(0, Math.sin(ph * Math.PI * 2 * 1.0)) * (ph < 0.5 ? 1 : 0.5);   // ドクン・ドクン（0.8秒ごと）
-  const cx = fx0 + fw / 2, cy = fy0 + fh * 0.5;
-  drawHeart(cx, cy + 40, 195, ang, beat);
-  // 押せる印（黄色い輪）と解説カード
-  const hx = cx + 85, hy = cy + 105, pulse = (t % 0.8) / 0.8;
-  if (t < 0.35 || t > 1.45) { ctx.strokeStyle = `rgba(255,212,0,${1 - pulse})`; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(hx, hy, 22 + pulse * 40, 0, 7); ctx.stroke(); ctx.fillStyle = C.yellow; ctx.beginPath(); ctx.arc(hx, hy, 20, 0, 7); ctx.fill(); }
-  const card = prog(t, 2.0, 0.25, E.backOut) * (1 - prog(t, 2.85, 0.25, E.easeIn));
-  if (card > 0) { ctx.save(); ctx.translate(cx, fy0 + 175); ctx.scale(card, card); rrect(-330, -62, 660, 124, 28, '#fff'); text('左心室：全身へ血液を送る', 0, 17, 46, C.navy); ctx.restore(); }
-  text('3D モデル｜循環器', fx0 + 50, fy0 + 78, 38, 'rgba(255,255,255,0.75)', 'left', 700);
+  ctx.save(); ctx.beginPath(); ctx.roundRect(fx0 + 16, fy0 + 16, fw - 32, fh - 32, 28); ctx.clip();
+  ctx.fillStyle = '#dddddd'; ctx.fillRect(fx0, fy0, fw, fh);               // モデルの背景色に合わせる
+  const ph = (t % 0.8) / 0.8, beat = Math.max(0, Math.sin(ph * Math.PI * 2)) * (ph < 0.5 ? 1 : 0.5);   // ドクン・ドクン（0.8秒ごと）
+  const k = 1 + 0.035 * beat, dh = (fh - 20) * k, dw = dh * (HEART.width || 860) / (HEART.height || 1120);
+  if (HEART.width) ctx.drawImage(HEART, cx - dw / 2, fy0 + 16, dw, dh);   // 上端を固定して拍動させる
+  const sc = (fh - 20) / 1120, hx = cx + (620 - 430) * sc, hy = fy0 + 16 + 720 * sc;   // 押せる印（左心室のあたり）
+  // 1) 押せる印 → 解説
+  const callout = prog(t, 0.85, 0.25, E.backOut) * (1 - prog(t, 1.9, 0.2, E.easeIn));
+  if (t < 0.8 || t > 3.6) { const pu = (t % 0.8) / 0.8; ctx.strokeStyle = `rgba(255,212,0,${1 - pu})`; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(hx, hy, 26 + pu * 46, 0, 7); ctx.stroke(); }
+  ctx.fillStyle = C.yellow; ctx.strokeStyle = C.navy; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(hx, hy, 24, 0, 7); ctx.fill(); ctx.stroke();
+  if (callout > 0) { ctx.save(); ctx.translate(cx, fy0 + 150); ctx.scale(callout, callout); rrect(-350, -62, 700, 124, 28, C.navy); text('左心室：全身へ血液を送る', 0, 17, 48, '#fff'); ctx.restore(); }
+  // 2) 質問カード（下からせり上がる）→ B を押して正解
+  const up = prog(t, 2.0, 0.3, E.expoOut) * (1 - prog(t, 3.5, 0.35, E.easeInOut)), qy = fy0 + fh - 16 - 330 * up;
+  if (up > 0) {
+    ctx.fillStyle = '#fff'; ctx.fillRect(fx0, qy, fw, 340);
+    text('Q. 全身へ血液を送るのは？', cx, qy + 86, 50, C.navy);
+    ['A　右心室', 'B　左心室'].forEach((c, i) => {
+      const sel = i === 1 && t > 2.75 && t < 3.6;
+      rrect(fx0 + 50 + i * 390, qy + 140, 360, 130, 24, sel ? C.green : '#eef3f9', sel ? null : '#c9d7ea', 4);
+      text(c, fx0 + 50 + i * 390 + 180, qy + 224, 50, sel ? '#fff' : C.ink, 'center', 800);
+    });
+  }
+  ctx.fillStyle = 'rgba(14,26,99,0.85)'; ctx.fillRect(fx0 + 16, fy0 + 16, 430, 64); text('授業動画｜心臓のしくみ', fx0 + 40, fy0 + 62, 36, '#fff', 'left', 800);
   ctx.restore();
-  // 指：左から右へなぞって回す → 印を押す → 帰る
-  const home = [W + 200, fy0 + fh + 260]; let fx, fy, press = 0;
-  const a = [fx0 + 190, cy + 120], b = [fx0 + fw - 190, cy + 120];
-  if (t < 0.35) { const p = prog(t, 0, 0.35, E.easeOut); fx = home[0] + (a[0] - home[0]) * p; fy = home[1] + (a[1] - home[1]) * p; }
-  else if (t < 1.45) { fx = a[0] + (b[0] - a[0]) * drag; fy = a[1]; press = 0.5; }
-  else if (t < 2.0) { const p = prog(t, 1.5, 0.45, E.easeInOut); fx = b[0] + (hx - b[0]) * p; fy = b[1] + (hy - b[1]) * p; }
-  else { const p = prog(t, 2.25, 0.8, E.easeInOut); fx = hx + (home[0] - hx) * p; fy = hy + (home[1] - hy) * p; }
-  if (t > 1.95 && t < 2.1) press = 1;
-  const sp = prog(t, 1.98, 0.45); ripple(hx, hy, t, 1.98);
-  finger(fx, fy, press, sp > 0 && sp < 1 ? sp : 0, 0.68);
-  headline([[['実際に試せます！', C.red]]], 1520, 110);
+  text('3D model: “Beating-heart” by jalmer / Dreamwasabducted — CC BY 4.0 (Sketchfab)', cx, fy0 + fh + 38, 24, '#7a6f6d', 'center', 600);   // 作者表示（必須）
+  if (t > 2.95 && t < 3.6) stamp(ctx, t, { text: '正解！', x: fx0 + 230, y: fy0 + fh - 420, size: 96, start: 2.95, color: C.green, rot: -0.1 });
+  // 指：印を押す（0.8秒）→ 質問の B を押す（2.75秒）→ 帰る
+  const home = [W + 200, fy0 + fh + 300], bq = [fx0 + 50 + 390 + 180, fy0 + fh - 16 - 330 + 205]; let fx, fy;
+  if (t < 0.8) { const p = prog(t, 0.05, 0.7, E.easeInOut); fx = home[0] + (hx - home[0]) * p; fy = home[1] + (hy - home[1]) * p; }
+  else if (t < 2.75) { const p = prog(t, 2.05, 0.6, E.easeInOut); fx = hx + (bq[0] - hx) * p; fy = hy + (bq[1] - hy) * p; }
+  else { const p = prog(t, 2.9, 0.9, E.easeInOut); fx = bq[0] + (home[0] - bq[0]) * p; fy = bq[1] + (home[1] - bq[1]) * p; }
+  const press = (t > 0.77 && t < 0.92) || (t > 2.72 && t < 2.87) ? 1 : 0;
+  const s1 = prog(t, 0.8, 0.45), s2 = prog(t, 2.75, 0.45);
+  ripple(hx, hy, t, 0.8); ripple(bq[0], bq[1], t, 2.75);
+  finger(fx, fy, press, s1 > 0 && s1 < 1 ? s1 : s2 > 0 && s2 < 1 ? s2 : 0, 0.58);
+  headline([[['実際に試せます！', C.red]]], 1545, 108);
   band(t); marquee(t, C.red);
 }
 
@@ -297,7 +294,7 @@ function p9(t) {
 const TAP_SFX = [{ t: 0.75, k: 'pop', f: 760 }, { t: 0.85, k: 'whoosh', g: 0.45 }, { t: 1.45, k: 'pop', f: 990 }, { t: 1.85, k: 'ding' }, { t: 2.6, k: 'whoosh', g: 0.25 }];
 window.SFX = {
   1: TAP_SFX, 8: TAP_SFX,
-  3: [...[0, 0.8, 1.6, 2.4].flatMap(b => [{ t: b + 0.02, k: 'drop', g: 0.8 }, { t: b + 0.2, k: 'drop', g: 0.5 }]), { t: 0.4, k: 'whoosh', g: 0.3 }, { t: 1.98, k: 'pop', f: 880 }, { t: 2.05, k: 'chime', g: 0.5 }],
+  3: [...[0, 0.8, 1.6, 2.4, 3.2].flatMap(b => [{ t: b + 0.02, k: 'drop', g: 0.7 }, { t: b + 0.2, k: 'drop', g: 0.45 }]), { t: 0.8, k: 'pop', f: 880 }, { t: 2.0, k: 'whoosh', g: 0.4 }, { t: 2.75, k: 'pop', f: 990 }, { t: 2.95, k: 'ding' }, { t: 3.5, k: 'whoosh', g: 0.25 }],
   2: [...Array.from({ length: 8 }, (_, i) => ({ t: 0.32 + i * 0.235, k: 'whoosh', g: 0.3 })), { t: 2.25, k: 'coin' }, { t: 2.4, k: 'chime' }, { t: 3.5, k: 'whoosh', g: 0.25 }],
   5: [...ROWS.map((r, i) => ({ t: ROW_T(i) + 0.3, k: 'pop', f: r[1] === 1 ? 990 : r[1] > 0.3 ? 740 : 494 })), { t: 3.5, k: 'whoosh', g: 0.25 }],
   9: [{ t: 1.7, k: 'hit', g: 0.7 }, { t: 1.8, k: 'pop', f: 1318 }, { t: 3.45, k: 'whoosh', g: 0.3 }],
