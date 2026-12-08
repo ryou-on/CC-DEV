@@ -19,7 +19,10 @@ const LOOPS = { 1: 3.2, 5: 4.0, 8: 3.2 };
 const LOOP = LOOPS[P];
 window.DURATION = LOOP;                                     // 1ループ分だけ書き出す（繰り返しは ffmpeg）
 const LOGO = Object.assign(new Image(), { src: '../cm-generator/brands/hihaho/full.png' });
-window.READY = Promise.all([new Promise(r => { LOGO.onload = r; LOGO.onerror = r; }), document.fonts ? document.fonts.ready : Promise.resolve()]);
+const HAND = Object.assign(new Image(), { src: 'hand.png' });         // 指の素材（指先は画像内の HAND_TIP）
+const TAPL = Object.assign(new Image(), { src: 'taplines.png' });     // タップの印（黄色い線）
+const HAND_TIP = [110, 11];
+window.READY = Promise.all([...[LOGO, HAND, TAPL].map(i => new Promise(r => { i.onload = r; i.onerror = r; })), document.fonts ? document.fonts.ready : Promise.resolve()]);
 
 /* ---- 共通の描画 ---- */
 const fill = c => { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); };
@@ -53,14 +56,16 @@ function phone(x, y, w, h, drawScreen) {
   drawScreen(x + m, y + m, w - 2 * m, h - 2 * m); ctx.restore();
   rrect(x + w / 2 - 70, y + 34, 140, 26, 13, '#11151c');   // 上部のノッチ
 }
-// 指（押す手）
-function finger(x, y, press = 0) {
-  ctx.save(); ctx.translate(x, y); const s = 1 - press * 0.12; ctx.scale(s, s);
-  ctx.fillStyle = '#f3c9a8'; ctx.strokeStyle = '#8a5a3c'; ctx.lineWidth = 5;
-  ctx.beginPath(); ctx.roundRect(-34, 0, 68, 190, 34); ctx.fill(); ctx.stroke();              // 人差し指
-  ctx.beginPath(); ctx.roundRect(-70, 150, 150, 170, 50); ctx.fill(); ctx.stroke();          // 手の甲
-  ctx.fillStyle = '#ffe3d3'; ctx.beginPath(); ctx.roundRect(-20, 14, 40, 44, 16); ctx.fill(); // 爪
-  ctx.restore();
+// 指（素材画像）：指先が (x, y) に来るように描く。press で少し沈み、spark でタップの印（黄色い線）を出す
+function finger(x, y, press = 0, spark = 0) {
+  const sc = 0.78 * (1 - press * 0.08);
+  if (spark > 0 && TAPL.width) {                          // 指先の左上に、ポンと出て消える
+    const k = MK.E.backOut(clamp(spark * 2.5)), a = 1 - clamp((spark - 0.6) / 0.4);
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(x - 20, y - 10); ctx.scale(k, k);
+    ctx.drawImage(TAPL, -TAPL.width * 0.95, -TAPL.height * 0.55, TAPL.width * 0.95, TAPL.height * 0.95); ctx.restore();
+  }
+  if (!HAND.width) return;
+  ctx.drawImage(HAND, x - HAND_TIP[0] * sc, y - HAND_TIP[1] * sc, HAND.width * sc, HAND.height * sc);
 }
 function ripple(x, y, t, start) {                          // 押した場所に広がる輪
   const r = prog(t, start, 0.5, E.easeOut); if (r <= 0 || r >= 1) return;
@@ -104,8 +109,10 @@ function tapDemo(t, px, py, pw, ph) {
   else if (t < 1.45) { const p = prog(t, 0.95, 0.5, E.easeInOut); fx = bx0 + (qx - bx0) * p; fy = by0 + (qy - by0) * p; }
   else { const p = prog(t, 1.55, 1.1, E.easeInOut); fx = qx + (home[0] - qx) * p; fy = qy + (home[1] - qy) * p; }
   const press = (t > 0.72 && t < 0.86) || (t > 1.42 && t < 1.56) ? 1 : 0;
+  const s1 = prog(t, 0.75, 0.45), s2 = prog(t, 1.45, 0.45);
+  const spark = s1 > 0 && s1 < 1 ? s1 : s2 > 0 && s2 < 1 ? s2 : 0;   // 押した直後の0.45秒だけ
   ripple(bx0, by0, t, 0.75); ripple(qx, qy, t, 1.45);
-  finger(fx - 10, fy - 6, press);
+  finger(fx, fy, press, spark);
 }
 
 /* ============ P1：この動画、押せます。 ============ */
@@ -151,6 +158,15 @@ function p8(t) {
   tapDemo(t, 270, 720, 540, 880);
   band(t, '隣のPCで、触れます →');
 }
+
+/* ---- 効果音の台本（../coop-reels/make_audio.py が読んで合成）。すべて LOOP 秒の中で鳴り終わる ---- */
+const TAP_SFX = [{ t: 0.75, k: 'pop', f: 760 }, { t: 0.85, k: 'whoosh', g: 0.45 }, { t: 1.45, k: 'pop', f: 990 }, { t: 1.85, k: 'ding' }, { t: 2.6, k: 'whoosh', g: 0.25 }];
+const SFX_BY_P = {
+  1: TAP_SFX,
+  8: TAP_SFX,
+  5: [...Array.from({ length: 6 }, (_, i) => ({ t: 0.3 + i * 0.22, k: 'pop', f: 660 * Math.pow(2, i / 6) })), { t: 3.4, k: 'whoosh', g: 0.3 }],
+};
+window.SFX = SFX_BY_P[P];
 
 const DRAW = { 1: p1, 5: p5, 8: p8 };
 window.seek = function (t) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; DRAW[P](((t % LOOP) + LOOP) % LOOP); };

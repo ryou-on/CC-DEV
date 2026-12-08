@@ -1,5 +1,6 @@
 # make_audio.py — index.html の効果音の台本（window.SFX）を読んで WAV を合成する（外部素材なし）
-# 使い方: python3 make_audio.py "<クエリ>" <出力.wav>   例) python3 make_audio.py "?reel=1" out/reel1-nayami-30s.wav
+# 使い方: python3 make_audio.py "<クエリ>" <出力.wav> [HTML]   例) python3 make_audio.py "?reel=1" out/reel1-nayami-30s.wav
+#        HTML を省略すると同じフォルダの index.html（例：../coop-vertical/index.html も指定できる）
 # 出力名を動画と同じにすると、../motion-kit/render.py が自動で動画に合成する
 import os, sys, pathlib, wave
 import numpy as np
@@ -8,10 +9,11 @@ from playwright.sync_api import sync_playwright
 
 HERE = pathlib.Path(__file__).parent
 query, out_path = sys.argv[1], pathlib.Path(sys.argv[2])
+html = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else HERE / "index.html"
 SR = 44100
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
-    pg = b.new_page(); pg.goto((HERE / "index.html").resolve().as_uri() + query); pg.evaluate("window.READY")
+    pg = b.new_page(); pg.goto(html.resolve().as_uri() + query); pg.evaluate("window.READY")
     dur = pg.evaluate("window.DURATION"); events = pg.evaluate("window.SFX"); b.close()
 
 rng = np.random.default_rng(11)
