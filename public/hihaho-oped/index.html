@@ -7,6 +7,7 @@
 /* ============================================================
    hihaho のオープニング（OP）・エンディング（ED）ロゴキャッチ
    ?k=op|ed  種類 / ?d=0.5|1  長さ(秒) / ?o=v|h  縦(1080x1920)・横(1920x1080)
+   ?tail=0.8 （ED のみ）ロゴを d 秒見せたあと、tail 秒かけて暗転（黒へフェードアウト）。白には溶かさない
    動きは長さに対する割合(u=0〜1)で書いているので、0.5秒でも1秒でも同じ流れになる
    OP：アイコンがポンと出る → 左へ寄って文字がワイプ → 黄色い線が走る（最後はロゴが出そろった状態）
    ED：出そろったロゴが少し大きめから落ち着く → 白に溶ける（最後は白）
@@ -15,7 +16,8 @@ const { E, clamp, prog } = MK;
 const Q = new URLSearchParams(location.search);
 const KIND = Q.get('k') === 'ed' ? 'ed' : 'op', D = Number(Q.get('d')) || 1, V = Q.get('o') !== 'h';
 const W = V ? 1080 : 1920, H = V ? 1920 : 1080;
-window.DURATION = D;
+const TAIL = KIND === 'ed' ? (Number(Q.get('tail')) || 0) : 0;   // 暗転の長さ（秒）
+window.DURATION = D + TAIL;
 const cv = document.getElementById('c'); cv.width = W; cv.height = H; const ctx = cv.getContext('2d');
 const C = { yellow: '#FFD400', navy: '#0E1A63', white: '#ffffff' };
 const img = src => Object.assign(new Image(), { src });
@@ -44,8 +46,13 @@ window.seek = function (t) {
   } else {
     const g = lockup(1, 1, 1, 1.06 - 0.06 * prog(u, 0, 0.5, E.easeOut));
     underline(g, 1);
-    const fade = prog(u, 0.62, 0.36, E.easeInOut);            // 白に溶ける
-    if (fade > 0) { ctx.globalAlpha = fade; ctx.fillStyle = C.white; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+    if (TAIL > 0) {                                            // 暗転版：ロゴを見せ切ってから黒へ（最後のコマは完全に黒）
+      const k = prog(t, D, Math.max(0.05, TAIL - 1 / 30), E.easeInOut);
+      if (k > 0) { ctx.globalAlpha = k; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+    } else {
+      const fade = prog(u, 0.62, 0.36, E.easeInOut);          // 白に溶ける
+      if (fade > 0) { ctx.globalAlpha = fade; ctx.fillStyle = C.white; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+    }
   }
 };
 
