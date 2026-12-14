@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><title>hihaho OP / ED</title>
+<style>html,body{margin:0;background:#000;height:100%}body{display:flex;align-items:center;justify-content:center}canvas{max-width:100vw;max-height:100vh}</style></head>
+<body><canvas id="c"></canvas>
+<script src="../motion-kit/motion.js"></script>
+<script>
+/* ============================================================
+   hihaho のオープニング（OP）・エンディング（ED）ロゴキャッチ
+   ?k=op|ed  種類 / ?d=0.5|1  長さ(秒) / ?o=v|h  縦(1080x1920)・横(1920x1080)
+   動きは長さに対する割合(u=0〜1)で書いているので、0.5秒でも1秒でも同じ流れになる
+   OP：アイコンがポンと出る → 左へ寄って文字がワイプ → 黄色い線が走る（最後はロゴが出そろった状態）
+   ED：出そろったロゴが少し大きめから落ち着く → 白に溶ける（最後は白）
+   ============================================================ */
+const { E, clamp, prog } = MK;
+const Q = new URLSearchParams(location.search);
+const KIND = Q.get('k') === 'ed' ? 'ed' : 'op', D = Number(Q.get('d')) || 1, V = Q.get('o') !== 'h';
+const W = V ? 1080 : 1920, H = V ? 1920 : 1080;
+window.DURATION = D;
+const cv = document.getElementById('c'); cv.width = W; cv.height = H; const ctx = cv.getContext('2d');
+const C = { yellow: '#FFD400', navy: '#0E1A63', white: '#ffffff' };
+const img = src => Object.assign(new Image(), { src });
+const ICON = img('../cm-generator/brands/hihaho/icon.png'), TEXT = img('../cm-generator/brands/hihaho/text.png');
+window.READY = Promise.all([ICON, TEXT].map(i => new Promise(r => { i.onload = r; i.onerror = r; })));
+
+// ロゴ（アイコン左・文字右）。pop=アイコンの登場, slide=中央→定位置, wipe=文字のワイプ, scale=全体の大きさ
+function lockup(pop, slide, wipe, scale = 1) {
+  const total = (V ? W * 0.80 : W * 0.56) * scale, ar = (TEXT.width || 457) / (TEXT.height || 152);
+  const ih = total / (1 + 0.17 + ar), gap = ih * 0.17, tw = ih * ar, left = W / 2 - total / 2, cy = H / 2;
+  const iconCx = W / 2 + (left + ih / 2 - W / 2) * slide, s = ih * pop;
+  if (ICON.width && pop > 0) ctx.drawImage(ICON, iconCx - s / 2, cy - s / 2, s, s);
+  if (TEXT.width && wipe > 0) { ctx.save(); ctx.beginPath(); ctx.rect(left + ih + gap, 0, tw * wipe, H); ctx.clip(); ctx.drawImage(TEXT, left + ih + gap, cy - ih / 2, tw, ih); ctx.restore(); }
+  return { left, total, bottom: cy + ih / 2 };
+}
+function underline(g, p) {                                   // ロゴの下を走る黄色い線
+  if (p <= 0) return; ctx.fillStyle = C.yellow; ctx.fillRect(g.left, g.bottom + g.total * 0.05, g.total * p, Math.max(8, g.total * 0.012));
+}
+
+window.seek = function (t) {
+  const u = clamp(t / D);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = C.white; ctx.fillRect(0, 0, W, H);
+  if (KIND === 'op') {
+    const g = lockup(prog(u, 0.02, 0.30, E.backOut), prog(u, 0.26, 0.30, E.easeInOut), prog(u, 0.34, 0.34, E.expoOut));
+    underline(g, prog(u, 0.58, 0.30, E.expoOut));
+  } else {
+    const g = lockup(1, 1, 1, 1.06 - 0.06 * prog(u, 0, 0.5, E.easeOut));
+    underline(g, 1);
+    const fade = prog(u, 0.62, 0.36, E.easeInOut);            // 白に溶ける
+    if (fade > 0) { ctx.globalAlpha = fade; ctx.fillStyle = C.white; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  }
+};
+
+/* 効果音の台本（../coop-reels/make_audio.py が読む）。OP：ポッ＋きらめき／ED：やわらかい一音 */
+window.SFX = KIND === 'op'
+  ? [{ t: 0.02 * D, k: 'pop', f: 880 }, { t: 0.34 * D, k: 'whoosh', g: 0.35 }, { t: 0.58 * D, k: D >= 1 ? 'chime' : 'pop', f: 1318, g: 0.8 }]
+  : [{ t: 0, k: 'pop', f: 1046, g: 0.8 }, { t: 0.12 * D, k: 'pop', f: 784, g: 0.6 }];
+
+window.READY.then(() => {
+  if (!navigator.webdriver) { const t0 = performance.now(); const loop = () => { window.seek(((performance.now() - t0) / 1000) % (D + 0.8)); requestAnimationFrame(loop); }; loop(); }
+  else window.seek(0);
+});
+</script></body></html>
