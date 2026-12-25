@@ -52,6 +52,22 @@ service firebase.storage {
                         && request.resource.contentType.matches('image/.*')));
     }
 
+    // video-kubari（動画配りおじさん）: イベント動画。読み取りは管理者と、
+    // Firestore の video-kubari-events/{eventId}.allowedEmails に入っているメール確認済みユーザーのみ。
+    // 書き込みは管理者（hihaho 編集者と同じ範囲）のみ・動画のみ・300MBまで
+    match /video-kubari/{eventId}/{fileName} {
+      allow read: if request.auth != null
+                  && request.auth.token.email_verified == true
+                  && (isHihahoEditor()
+                      || request.auth.token.email in
+                         firestore.get(/databases/(default)/documents/video-kubari-events/$(eventId)).data.allowedEmails);
+      allow write: if isHihahoEditor()
+                   && request.auth.token.email_verified == true
+                   && (request.resource == null ||
+                       (request.resource.size < 300 * 1024 * 1024
+                        && request.resource.contentType.matches('video/.*')));
+    }
+
     // その他は全拒否
     match /{allPaths=**} {
       allow read, write: if false;

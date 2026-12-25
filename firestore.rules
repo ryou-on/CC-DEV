@@ -322,6 +322,37 @@ service cloud.firestore {
                    && request.resource.data.leads.size() <= 20000;
     }
 
+    // video-kubari（動画配りおじさん）: イベントごとに1本の動画を、許可メール一覧の人だけに見せる
+    // 管理者 = hihaho 編集者と同じ範囲（メール確認済みに限る。メールリンクログインでも確認済みになる）
+    function isKubariAdmin() {
+      return isHihahoEditor() && request.auth.token.email_verified == true;
+    }
+    function isKubariViewer(allowedEmails) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in allowedEmails;
+    }
+    match /video-kubari-events/{eventId} {
+      // 視聴者は自分のメールが allowedEmails に入っているイベントだけ読める
+      // （一覧取得は where('allowedEmails','array-contains', 自分のメール) の形のみ通る）
+      allow read: if isKubariAdmin() || isKubariViewer(resource.data.allowedEmails);
+      allow write: if isKubariAdmin();
+
+      // 視聴ログ: 視聴者1人につき1ドキュメント（ID = uid）。本人が自分の分だけ書ける
+      match /views/{uid} {
+        allow read: if isKubariAdmin() || (request.auth != null && request.auth.uid == uid);
+        allow create, update: if request.auth != null
+          && request.auth.uid == uid
+          && isKubariViewer(get(/databases/$(database)/documents/video-kubari-events/$(eventId)).data.allowedEmails)
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.keys().hasOnly(['email','firstAt','lastAt','openCount','playCount','maxPercent'])
+          && request.resource.data.maxPercent is int
+          && request.resource.data.maxPercent >= 0
+          && request.resource.data.maxPercent <= 100;
+        allow delete: if isKubariAdmin();
+      }
+    }
+
     // その他は全拒否
     match /{document=**} {
       allow read, write: if false;

@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>動画配りおじさん</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+<style>
+  body { -webkit-tap-highlight-color: transparent; }
+  .modal-body h2 { font-weight: 700; margin-top: 1rem; }
+  .modal-body ul { list-style: disc; padding-left: 1.25rem; }
+</style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+<!-- ヘッダー：アプリ名クリックでヘルプ -->
+<header class="bg-white border-b border-slate-200">
+  <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+    <button id="btnHelp" class="text-lg font-bold hover:text-blue-600" title="使い方を見る">🎬 動画配りおじさん</button>
+    <div class="flex items-center gap-3 text-sm">
+      <span id="userEmail" class="text-slate-500 hidden sm:inline"></span>
+      <button id="btnLogout" class="hidden text-slate-500 underline">ログアウト</button>
+    </div>
+  </div>
+</header>
+
+<main id="app" class="max-w-4xl mx-auto px-4 py-6"></main>
+
+<!-- 右下固定：デバッグボタン＋バージョン -->
+<div class="fixed bottom-2 right-2 flex items-center gap-2 text-xs z-40">
+  <button id="btnDebug" class="bg-black/40 text-white rounded px-2 py-1 hover:bg-black/60" title="コンソールログをコピー">🐞</button>
+  <button id="btnVersion" class="bg-black/40 text-white rounded px-2 py-1 hover:bg-black/60"></button>
+</div>
+
+<!-- 共通モーダル -->
+<div id="modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl max-w-lg w-full max-h-[80vh] overflow-y-auto p-5">
+    <div class="flex justify-between items-start mb-2">
+      <h2 id="modalTitle" class="text-lg font-bold"></h2>
+      <button id="modalClose" class="text-slate-400 text-xl leading-none">×</button>
+    </div>
+    <div id="modalBody" class="modal-body text-sm leading-relaxed space-y-2"></div>
+  </div>
+</div>
+
+<script>
+// ===== バージョン・リリースノート =====
+const APP_VERSION = 'v0.1.0';
+const RELEASE_NOTES = [
+  { version: 'v0.1.0', date: '2026-12-25', changes: [
+    '初回リリース',
+    'メールアドレスだけでログインして、イベントの動画を視聴できる',
+  ]},
+];
+
+// ===== デバッグ用：コンソールログを保持 =====
+const logBuffer = [];
+['log', 'warn', 'error', 'info'].forEach((level) => {
+  const original = console[level].bind(console);
+  console[level] = (...args) => {
+    try {
+      logBuffer.push(`[${new Date().toISOString()}] [${level}] ` + args.map((a) => {
+        if (a instanceof Error) return `${a.name}: ${a.message}`;
+        if (typeof a === 'object') { try { return JSON.stringify(a); } catch (e) { return String(a); } }
+        return String(a);
+      }).join(' '));
+      if (logBuffer.length > 500) logBuffer.shift();
+    } catch (e) { /* 何もしない */ }
+    original(...args);
+  };
+});
+window.addEventListener('error', (e) => console.error('window.onerror', e.message));
+window.addEventListener('unhandledrejection', (e) => console.error('unhandledrejection', e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+
+// ===== Firebase 初期化 =====
+const firebaseConfig = {
+  apiKey: "AIzaSyDPlsAhtxbJBihy-EAHck9P7XbuMdzV0ds",
+  authDomain: "cc-dev-ps7.firebaseapp.com",
+  projectId: "cc-dev-ps7",
+  storageBucket: "cc-dev-ps7.firebasestorage.app",
+  messagingSenderId: "1029579090333",
+  appId: "1:1029579090333:web:5a2ea499fec97c497f2774"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const storage = firebase.storage();
+auth.languageCode = 'ja';
+
+// ===== 定数 =====
+const EVENTS = 'video-kubari-events';        // Firestore コレクション名
+const STORAGE_DIR = 'video-kubari';          // Storage のフォルダ名
+const MAX_VIDEO_BYTES = 300 * 1024 * 1024;   // アップロード上限 300MB
+const EMAIL_KEY = 'videoKubariEmailForSignIn';
+
+const params = new URLSearchParams(location.search);
+const isAdminMode = params.get('admin') === '1';
+const eventIdParam = params.get('e');
+
+// 管理者かどうか。アドレスは画面側に持たず、セキュリティルールの判定結果で決める
+let isAdmin = false;
+
+const app = document.getElementById('app');
+const $ = (id) => document.getElementById(id);
+
+// HTMLエスケープ（ユーザー入力を表示する箇所で必ず使う）
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDate = (ts) => {
+  if (!ts) return '-';
+  const d = ts.toDate ? ts.toDate() : new Date(ts);
+  return d.toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+};
+// テキストからメールアドレスを抜き出す（CSVでも貼り付けでも同じ処理）
+const extractEmails = (text) => {
+  const found = String(text || '').toLowerCase().match(/[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}/g) || [];
+  return [...new Set(found)].sort();
+};
+// 絞り込みなしの一覧取得は管理者だけに許可されているので、それが通るかで判定する
+async function checkAdmin() {
+  try { await db.collection(EVENTS).limit(1).get(); return true; }
+  catch (err) { return false; }
+}
+
+// ===== モーダル =====
+function openModal(title, html) {
+  $('modalTitle').textContent = title;
+  $('modalBody').innerHTML = html;
+  $('modal').classList.remove('hidden');
+}
+$('modalClose').onclick = () => $('modal').classList.add('hidden');
+$('modal').onclick = (e) => { if (e.target.id === 'modal') $('modal').classList.add('hidden'); };
+
+$('btnVersion').textContent = APP_VERSION;
+$('btnVersion').onclick = () => {
+  const html = RELEASE_NOTES.map((r) =>
+    `<h2>${esc(r.version)} (${esc(r.date)})</h2><ul>${r.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
+  ).join('');
+  openModal('リリースノート', html);
+};
+$('btnHelp').onclick = () => {
+  openModal('使い方', `
+    <h2>動画を見る</h2>
+    <ul>
+      <li>届いたメールのリンクを開き、メールアドレスを入力します。</li>
+      <li>入力したアドレスにログイン用のメールが届きます。その中のリンクを開くとログインできます。</li>
+      <li>パスワードやアカウント登録は不要です。</li>
+      <li>名刺交換をしたメールアドレスでのみ視聴できます。</li>
+    </ul>
+    <h2>うまく見られないとき</h2>
+    <ul>
+      <li>ログイン用メールが届かない場合は、迷惑メールフォルダを確認してください。</li>
+      <li>ログイン用メールのリンクは、メールアドレスを入力したのと同じブラウザで開いてください。</li>
+      <li>「視聴できる動画がありません」と出る場合は、別のメールアドレスで名刺交換をしていないか確認してください。</li>
+    </ul>
+    <h2>機能一覧</h2>
+    <ul>
+      <li>メールアドレスだけでログイン</li>
+      <li>イベントごとの動画視聴</li>
+      <li>右下の🐞ボタン：不具合の調査用ログをコピー</li>
+    </ul>`);
+};
+$('btnDebug').onclick = async () => {
+  const text = `動画配りおじさん ${APP_VERSION}\n${location.origin}${location.pathname}\n${navigator.userAgent}\n\n` + logBuffer.join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    $('btnDebug').textContent = '✅';
+  } catch (e) {
+    openModal('デバッグログ', `<textarea class="w-full h-64 border rounded p-2 text-xs">${esc(text)}</textarea>`);
+  }
+  setTimeout(() => { $('btnDebug').textContent = '🐞'; }, 1500);
+};
+$('btnLogout').onclick = () => auth.signOut();
+
+// ===== ログイン画面 =====
+function renderLogin(message) {
+  app.innerHTML = `
+    <div class="max-w-md mx-auto bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+      <h1 class="text-xl font-bold mb-2">${isAdminMode ? '管理画面ログイン' : '動画を見る'}</h1>
+      <p class="text-sm text-slate-600 mb-4">${isAdminMode
+        ? '管理者のメールアドレスでログインしてください。'
+        : '名刺交換をしたメールアドレスを入力してください。ログイン用のリンクをメールでお送りします。'}</p>
+      <form id="loginForm" class="space-y-3">
+        <input id="loginEmail" type="email" required autocomplete="email" placeholder="メールアドレス"
+          class="w-full border border-slate-300 rounded-lg px-3 py-2">
+        <button id="loginSubmit" class="w-full bg-blue-600 text-white rounded-lg py-2 font-bold hover:bg-blue-700 disabled:opacity-50">ログイン用メールを送る</button>
+      </form>
+      ${isAdminMode ? '<button id="btnGoogle" class="w-full mt-3 border border-slate-300 rounded-lg py-2 text-sm hover:bg-slate-50">Googleでログイン</button>' : ''}
+      <p id="loginMsg" class="text-sm mt-4 ${message && message.error ? 'text-red-600' : 'text-green-700'}">${message ? esc(message.text) : ''}</p>
+    </div>`;
+  const saved = localStorage.getItem(EMAIL_KEY);
+  if (saved) $('loginEmail').value = saved;
+
+  $('loginForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = $('loginEmail').value.trim().toLowerCase();
+    $('loginSubmit').disabled = true;
+    try {
+      // ログイン後に同じページ（同じイベント）へ戻す
+      await auth.sendSignInLinkToEmail(email, { url: location.origin + location.pathname + location.search, handleCodeInApp: true });
+      localStorage.setItem(EMAIL_KEY, email);
+      $('loginMsg').className = 'text-sm mt-4 text-green-700';
+      $('loginMsg').textContent = `${email} にログイン用のメールを送りました。メール内のリンクを、このブラウザで開いてください。`;
+      console.log('ログインメール送信');
+    } catch (err) {
+      console.error('ログインメール送信失敗', err.code || err.message);
+      $('loginMsg').className = 'text-sm mt-4 text-red-600';
+      $('loginMsg').textContent = 'メールを送れませんでした。アドレスを確認して、もう一度お試しください。';
+    }
+    $('loginSubmit').disabled = false;
+  };
+  if (isAdminMode) {
+    $('btnGoogle').onclick = async () => {
+      try { await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+      catch (err) { console.error('Googleログイン失敗', err.code || err.message); }
+    };
+  }
+}
+
+// メール内のリンクから戻ってきたときの処理
+async function completeEmailLinkSignIn() {
+  if (!auth.isSignInWithEmailLink(location.href)) return;
+  let email = localStorage.getItem(EMAIL_KEY);
+  if (!email) {
+    // 別のブラウザで開かれた場合は、もう一度アドレスを聞く
+    app.innerHTML = `
+      <div class="max-w-md mx-auto bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <h1 class="text-xl font-bold mb-2">メールアドレスの確認</h1>
+        <p class="text-sm text-slate-600 mb-4">確認のため、ログイン用メールを受け取ったアドレスをもう一度入力してください。</p>
+        <form id="confirmForm" class="space-y-3">
+          <input id="confirmEmail" type="email" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+          <button class="w-full bg-blue-600 text-white rounded-lg py-2 font-bold">ログイン</button>
+        </form>
+      </div>`;
+    email = await new Promise((resolve) => {
+      $('confirmForm').onsubmit = (e) => { e.preventDefault(); resolve($('confirmEmail').value.trim().toLowerCase()); };
+    });
+  }
+  // URLからログイン用のパラメータを消す（イベントIDと管理モードだけ残す）
+  const signInUrl = location.href;
+  const clean = new URLSearchParams();
+  if (eventIdParam) clean.set('e', eventIdParam);
+  if (isAdminMode) clean.set('admin', '1');
+  history.replaceState(null, '', location.pathname + (clean.toString() ? '?' + clean.toString() : ''));
+  try {
+    await auth.signInWithEmailLink(email, signInUrl);
+    localStorage.removeItem(EMAIL_KEY);
+    console.log('メールリンクでログイン完了');
+  } catch (err) {
+    console.error('メールリンクログイン失敗', err.code || err.message);
+    loginError = { error: true, text: 'リンクの有効期限が切れているか、すでに使われています。もう一度メールを送ってください。' };
+  }
+}
+let loginError = null;
+
+// ===== 視聴画面 =====
+async function renderViewer(user) {
+  const email = (user.email || '').toLowerCase();
+  app.innerHTML = '<p class="text-slate-500">読み込み中...</p>';
+  let events = [];
+  try {
+    if (eventIdParam) {
+      const doc = await db.collection(EVENTS).doc(eventIdParam).get();
+      if (doc.exists) events = [{ id: doc.id, ...doc.data() }];
+    } else {
+      const snap = await db.collection(EVENTS).where('allowedEmails', 'array-contains', email).get();
+      events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      events.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    }
+  } catch (err) {
+    // 許可されていないイベントはセキュリティルールで読み取りが拒否される
+    console.warn('イベント取得失敗', err.code || err.message);
+  }
+  if (events.length === 0) {
+    app.innerHTML = `
+      <div class="max-w-md mx-auto bg-white rounded-xl border border-slate-200 p-6 text-center">
+        <p class="font-bold mb-2">視聴できる動画がありません</p>
+        <p class="text-sm text-slate-600">${esc(email)} では視聴の許可がありません。名刺交換をしたメールアドレスでログインし直してください。</p>
+      </div>`;
+    return;
+  }
+  app.innerHTML = events.map((ev, i) => `
+    <article class="bg-white rounded-xl border border-slate-200 p-4 mb-6">
+      <h1 class="text-xl font-bold">${esc(ev.title)}</h1>
+      <p class="text-sm text-slate-500 mb-3">${esc(ev.date || '')}</p>
+      ${ev.description ? `<p class="text-sm mb-3 whitespace-pre-wrap">${esc(ev.description)}</p>` : ''}
+      <div id="player-${i}" class="bg-black rounded-lg overflow-hidden aspect-video flex items-center justify-center">
+        <p class="text-white text-sm">${ev.videoPath ? '読み込み中...' : '動画は準備中です'}</p>
+      </div>
+    </article>`).join('');
+
+  events.forEach(async (ev, i) => {
+    recordView(ev.id, user, { opened: true });
+    if (!ev.videoPath) return;
+    const box = $('player-' + i);
+    let url;
+    try {
+      url = await storage.ref(ev.videoPath).getDownloadURL();
+    } catch (err) {
+      console.error('動画URL取得失敗', ev.id, err.code || err.message);
+      box.innerHTML = '<p class="text-white text-sm p-4">動画を読み込めませんでした</p>';
+      return;
+    }
+    const video = document.createElement('video');
+    video.className = 'w-full h-full';
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.setAttribute('controlsList', 'nodownload');
+    video.oncontextmenu = () => false;
+    video.src = url;
+    box.innerHTML = '';
+    box.appendChild(video);
+
+    // 視聴の進み具合を 25% 刻みで記録する
+    let maxLogged = 0;
+    let played = false;
+    video.addEventListener('play', () => {
+      if (!played) { played = true; recordView(ev.id, user, { played: true }); }
+    });
+    video.addEventListener('timeupdate', () => {
+      if (!video.duration) return;
+      const step = Math.min(75, Math.floor((video.currentTime / video.duration) * 4) * 25);
+      if (step > maxLogged) { maxLogged = step; recordView(ev.id, user, { percent: step }); }
+    });
+    video.addEventListener('ended', () => {
+      if (maxLogged < 100) { maxLogged = 100; recordView(ev.id, user, { percent: 100 }); }
+    });
+  });
+}
+
+// 視聴ログ：視聴者1人につき1ドキュメント（views/{uid}）にまとめる
+const viewState = {};
+async function recordView(eventId, user, change) {
+  if (isAdmin) return; // 管理者自身の確認視聴は記録しない
+  const key = eventId + '/' + user.uid;
+  const state = viewState[key] || (viewState[key] = { maxPercent: 0, ready: null });
+  const FieldValue = firebase.firestore.FieldValue;
+  const ref = db.collection(EVENTS).doc(eventId).collection('views').doc(user.uid);
+  const data = { email: (user.email || '').toLowerCase(), lastAt: FieldValue.serverTimestamp() };
+  try {
+    if (change.opened) {
+      // 過去の最大視聴率を引き継ぐ（見直したときに数値が下がらないようにする）
+      state.ready = ref.get().then((prev) => {
+        if (prev.exists) state.maxPercent = Math.max(state.maxPercent, prev.data().maxPercent || 0);
+        return prev.exists;
+      });
+      const existed = await state.ready;
+      data.openCount = FieldValue.increment(1);
+      if (!existed) { data.firstAt = FieldValue.serverTimestamp(); data.maxPercent = 0; data.playCount = 0; }
+    } else {
+      if (state.ready) await state.ready;
+      if (change.played) data.playCount = FieldValue.increment(1);
+      if (change.percent) {
+        if (change.percent <= state.maxPercent) return;
+        state.maxPercent = change.percent;
+        data.maxPercent = change.percent;
+      }
+    }
+    await ref.set(data, { merge: true });
+  } catch (err) {
+    console.warn('視聴ログ記録失敗', err.code || err.message);
+  }
+}
+
+// ===== 管理画面 =====
+async function renderAdmin(user) {
+  if (!isAdmin) {
+    app.innerHTML = `<div class="bg-white rounded-xl border border-slate-200 p-6"><p class="font-bold">管理者ではありません</p><p class="text-sm text-slate-600 mt-1">${esc(user.email)} には管理画面の権限がありません。</p></div>`;
+    return;
+  }
+  app.innerHTML = `
+    <div class="flex items-center justify-between mb-4">
+      <h1 class="text-xl font-bold">管理画面</h1>
+      <button id="btnNew" class="bg-blue-600 text-white rounded-lg px-4 py-2 text-sm font-bold hover:bg-blue-700">＋ 新しいイベント</button>
+    </div>
+    <div id="editor" class="hidden bg-white rounded-xl border border-slate-200 p-4 mb-6"></div>
+    <div id="eventList"><p class="text-slate-500">読み込み中...</p></div>`;
+  $('btnNew').onclick = () => renderEditor(null);
+  await loadEventList();
+}
+
+async function loadEventList() {
+  const list = $('eventList');
+  try {
+    const snap = await db.collection(EVENTS).orderBy('date', 'desc').get();
+    if (snap.empty) { list.innerHTML = '<p class="text-slate-500">イベントはまだありません。</p>'; return; }
+    list.innerHTML = snap.docs.map((d) => {
+      const ev = d.data();
+      const url = `${location.origin}${location.pathname}?e=${encodeURIComponent(d.id)}`;
+      return `
+        <article class="bg-white rounded-xl border border-slate-200 p-4 mb-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 class="font-bold">${esc(ev.title)}</h2>
+              <p class="text-sm text-slate-500">${esc(ev.date || '')}・許可 ${(ev.allowedEmails || []).length} 人・${ev.videoPath ? '動画あり' : '<span class="text-amber-600">動画なし</span>'}</p>
+            </div>
+            <div class="flex gap-2 text-sm">
+              <button data-copy="${esc(url)}" class="border border-slate-300 rounded px-3 py-1 hover:bg-slate-50">リンクをコピー</button>
+              <button data-logs="${esc(d.id)}" class="border border-slate-300 rounded px-3 py-1 hover:bg-slate-50">視聴状況</button>
+              <button data-edit="${esc(d.id)}" class="border border-slate-300 rounded px-3 py-1 hover:bg-slate-50">編集</button>
+            </div>
+          </div>
+          <div id="logs-${esc(d.id)}" class="hidden mt-3"></div>
+        </article>`;
+    }).join('');
+    list.querySelectorAll('[data-copy]').forEach((b) => b.onclick = async () => {
+      await navigator.clipboard.writeText(b.dataset.copy);
+      const label = b.textContent; b.textContent = 'コピーしました';
+      setTimeout(() => { b.textContent = label; }, 1500);
+    });
+    list.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => renderEditor(b.dataset.edit));
+    list.querySelectorAll('[data-logs]').forEach((b) => b.onclick = () => toggleLogs(b.dataset.logs));
+  } catch (err) {
+    console.error('イベント一覧取得失敗', err.code || err.message);
+    list.innerHTML = '<p class="text-red-600">一覧を読み込めませんでした。</p>';
+  }
+}
+
+// 視聴状況：許可した全員を並べ、見た人・まだの人が分かるようにする
+async function toggleLogs(eventId) {
+  const box = $('logs-' + eventId);
+  if (!box.classList.contains('hidden')) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  box.innerHTML = '<p class="text-sm text-slate-500">読み込み中...</p>';
+  try {
+    const [evDoc, viewSnap] = await Promise.all([
+      db.collection(EVENTS).doc(eventId).get(),
+      db.collection(EVENTS).doc(eventId).collection('views').get(),
+    ]);
+    const views = {};
+    viewSnap.docs.forEach((d) => { views[d.data().email] = d.data(); });
+    const allowed = evDoc.data().allowedEmails || [];
+    const score = (r) => (r.v ? (r.v.maxPercent || 0) : -1);
+    const rows = allowed.map((email) => ({ email, v: views[email] })).sort((a, b) => score(b) - score(a));
+    const opened = rows.filter((r) => r.v).length;
+    box.innerHTML = `
+      <p class="text-sm mb-2">ページを開いた人：<b>${opened}</b> / ${allowed.length} 人</p>
+      <div class="overflow-x-auto"><table class="w-full text-sm">
+        <thead><tr class="text-left text-slate-500 border-b"><th class="py-1 pr-2">メール</th><th class="pr-2">視聴率</th><th class="pr-2">再生</th><th>最終アクセス</th></tr></thead>
+        <tbody>${rows.map((r) => `
+          <tr class="border-b border-slate-100">
+            <td class="py-1 pr-2">${esc(r.email)}</td>
+            <td class="pr-2">${r.v ? (r.v.maxPercent || 0) + '%' : '<span class="text-slate-400">未アクセス</span>'}</td>
+            <td class="pr-2">${r.v ? (r.v.playCount || 0) + '回' : '-'}</td>
+            <td>${r.v ? esc(fmtDate(r.v.lastAt)) : '-'}</td>
+          </tr>`).join('')}</tbody>
+      </table></div>`;
+  } catch (err) {
+    console.error('視聴状況取得失敗', err.code || err.message);
+    box.innerHTML = '<p class="text-sm text-red-600">視聴状況を読み込めませんでした。</p>';
+  }
+}
+
+// イベントの作成・編集フォーム
+async function renderEditor(eventId) {
+  const editor = $('editor');
+  let ev = { title: '', date: new Date().toISOString().slice(0, 10), description: '', allowedEmails: [], videoPath: '', videoName: '' };
+  if (eventId) {
+    const doc = await db.collection(EVENTS).doc(eventId).get();
+    ev = { ...ev, ...doc.data() };
+  }
+  editor.classList.remove('hidden');
+  editor.innerHTML = `
+    <h2 class="font-bold mb-3">${eventId ? 'イベントを編集' : '新しいイベント'}</h2>
+    <div class="space-y-3 text-sm">
+      <label class="block">イベント名
+        <input id="edTitle" class="w-full border border-slate-300 rounded px-3 py-2 mt-1" value="${esc(ev.title)}"></label>
+      <label class="block">開催日
+        <input id="edDate" type="date" class="border border-slate-300 rounded px-3 py-2 mt-1 block" value="${esc(ev.date)}"></label>
+      <label class="block">ひとこと（視聴ページに表示）
+        <textarea id="edDesc" rows="2" class="w-full border border-slate-300 rounded px-3 py-2 mt-1">${esc(ev.description)}</textarea></label>
+      <label class="block">動画ファイル（300MBまで）${ev.videoName ? `<span class="text-slate-500">　現在：${esc(ev.videoName)}</span>` : ''}
+        <input id="edVideo" type="file" accept="video/*" class="block mt-1"></label>
+      <div id="edProgress" class="hidden"><div class="bg-slate-200 rounded h-2"><div id="edBar" class="bg-blue-600 h-2 rounded" style="width:0%"></div></div><p id="edProgressText" class="text-xs text-slate-500 mt-1"></p></div>
+      <label class="block">視聴を許可するメールアドレス（名刺CSVを読み込むか、そのまま貼り付け）
+        <input id="edCsv" type="file" accept=".csv,.txt,text/csv" class="block mt-1 mb-1">
+        <textarea id="edEmails" rows="6" class="w-full border border-slate-300 rounded px-3 py-2 font-mono text-xs">${esc((ev.allowedEmails || []).join('\n'))}</textarea></label>
+      <p id="edCount" class="text-xs text-slate-500"></p>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button id="edSave" class="bg-blue-600 text-white rounded-lg px-4 py-2 font-bold hover:bg-blue-700 disabled:opacity-50">保存</button>
+        <button id="edCancel" class="border border-slate-300 rounded-lg px-4 py-2">キャンセル</button>
+        ${eventId ? '<button id="edDelete" class="ml-auto text-red-600 underline">このイベントを削除</button>' : ''}
+        <span id="edMsg" class="text-red-600"></span>
+      </div>
+    </div>`;
+  editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  const updateCount = () => { $('edCount').textContent = `${extractEmails($('edEmails').value).length} 件のアドレス`; };
+  $('edEmails').oninput = updateCount;
+  updateCount();
+  // CSVはどの列がメールかを問わず、ファイル全体からアドレスを抜き出して追記する
+  $('edCsv').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const merged = extractEmails($('edEmails').value + '\n' + await file.text());
+    $('edEmails').value = merged.join('\n');
+    updateCount();
+  };
+  $('edCancel').onclick = () => editor.classList.add('hidden');
+
+  if (eventId) {
+    // 削除は2回押しで確定（ブラウザの確認ダイアログは使わない）
+    let armed = false;
+    $('edDelete').onclick = async () => {
+      if (!armed) { armed = true; $('edDelete').textContent = 'もう一度押すと削除します（元に戻せません）'; return; }
+      try {
+        if (ev.videoPath) await storage.ref(ev.videoPath).delete().catch((err) => console.warn('動画削除失敗', err.code));
+        const views = await db.collection(EVENTS).doc(eventId).collection('views').get();
+        await Promise.all(views.docs.map((d) => d.ref.delete()));
+        await db.collection(EVENTS).doc(eventId).delete();
+        editor.classList.add('hidden');
+        await loadEventList();
+      } catch (err) {
+        console.error('削除失敗', err.code || err.message);
+        $('edMsg').textContent = '削除できませんでした。';
+      }
+    };
+  }
+
+  $('edSave').onclick = async () => {
+    const title = $('edTitle').value.trim();
+    const file = $('edVideo').files[0];
+    $('edMsg').textContent = '';
+    if (!title) { $('edMsg').textContent = 'イベント名を入力してください。'; return; }
+    if (file && file.size > MAX_VIDEO_BYTES) { $('edMsg').textContent = '動画が300MBを超えています。'; return; }
+    $('edSave').disabled = true;
+    try {
+      const ref = eventId ? db.collection(EVENTS).doc(eventId) : db.collection(EVENTS).doc();
+      const data = {
+        title,
+        date: $('edDate').value,
+        description: $('edDesc').value.trim(),
+        allowedEmails: extractEmails($('edEmails').value),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      };
+      if (!eventId) data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+      if (file) {
+        // ファイル名は固定にして、差し替え時に古い動画が残らないようにする
+        const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const path = `${STORAGE_DIR}/${ref.id}/video.${ext}`;
+        $('edProgress').classList.remove('hidden');
+        const task = storage.ref(path).put(file, { contentType: file.type || 'video/mp4' });
+        await new Promise((resolve, reject) => {
+          task.on('state_changed', (s) => {
+            const pct = Math.round((s.bytesTransferred / s.totalBytes) * 100);
+            $('edBar').style.width = pct + '%';
+            $('edProgressText').textContent = `アップロード中... ${pct}%`;
+          }, reject, resolve);
+        });
+        if (ev.videoPath && ev.videoPath !== path) await storage.ref(ev.videoPath).delete().catch(() => {});
+        data.videoPath = path;
+        data.videoName = file.name;
+      }
+      await ref.set(data, { merge: true });
+      console.log('イベント保存', ref.id);
+      editor.classList.add('hidden');
+      await loadEventList();
+    } catch (err) {
+      console.error('保存失敗', err.code || err.message);
+      $('edMsg').textContent = '保存できませんでした（' + (err.code || err.message) + '）';
+      $('edSave').disabled = false;
+    }
+  };
+}
+
+// ===== 起動 =====
+(async () => {
+  await completeEmailLinkSignIn();
+  auth.onAuthStateChanged(async (user) => {
+    $('btnLogout').classList.toggle('hidden', !user);
+    $('userEmail').textContent = user ? user.email : '';
+    if (!user) { isAdmin = false; renderLogin(loginError); loginError = null; return; }
+    app.innerHTML = '<p class="text-slate-500">読み込み中...</p>';
+    isAdmin = await checkAdmin();
+    console.log('ログイン中', isAdmin ? '(管理者)' : '', isAdminMode ? '(管理モード)' : '');
+    if (isAdminMode) renderAdmin(user); else renderViewer(user);
+  });
+})();
+</script>
+</body>
+</html>
